@@ -1,0 +1,56 @@
+# Gemini MCP for GitHub Private Repos
+
+让 **Gemini 网页版**直接读写你的 **GitHub 私有仓库**——读文件、改文件、开 PR，但永远碰不到 `master` / `main`。
+
+不是官方功能。一个 Cloudflare Worker 同时充当 MCP 服务器和 OAuth 2.0 授权服务器，零依赖、免费托管。
+
+```
+Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(你的 PAT)──▶ GitHub 私有仓库
+```
+
+**PAT 永远不出现在 Gemini 里**，只存在 Cloudflare 的加密变量中。
+
+## 文件
+
+| 文件 | 用途 |
+|---|---|
+| `00-完整教程.md` | 0 基础完整教程。从建 PAT 到连上 Gemini，含 6 项自测、出错对照表、交付清单 |
+| `01-口播稿.md` | 录视频用的口播稿，约 1500 字 / 5–6 分钟 |
+| `02-AI指令.md` | 整段复制给任意 AI 助手，让它替你搭完 |
+| `worker.js` | 配套代码。**部署前必须改顶部 `OWNER` / `REPO` 两个常量** |
+
+## 三步上手
+
+1. **GitHub** → 建细粒度 PAT，只勾一个仓库，`Contents` + `Pull requests` = Read and write
+2. **Cloudflare** → 新建 Worker，贴 `worker.js`，改 `OWNER`/`REPO`，配 5 个变量
+3. **Gemini** → 开发者模式里添加远程 MCP，填 Worker 地址，勾风险复选框，输审批口令
+
+细节看 `00-完整教程.md`，别跳自测。
+
+## 前置条件
+
+- GitHub 账号（仓库私有）
+- Cloudflare 账号（免费，不需要信用卡）
+- **能正常访问并登录 `gemini.google.com`**，且账号有「开发者模式」入口
+
+> 「开发者模式」不是全量开放。**没有这个入口，本方案用不了**，没有替代路径。
+
+## 安全模型（五层，不靠 AI 自觉）
+
+1. **仓库锁死** —— 仓库名写死在代码里，这个地址只能碰这一个仓库
+2. **分支锁死** —— `master` / `main` 在服务端被拒，只能推新分支 + 开 PR
+3. **权限最小** —— PAT 只给一个仓库，只给读 + 写文件 + 开 PR
+4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN，输错 403
+5. **令牌短效** —— HMAC 签名，access 1 小时、refresh 30 天滑动窗口；可关闭注册口
+
+## 说明
+
+- `*.workers.dev` 在国内常被 DNS 污染。**你自己浏览器打不开不影响使用**，Gemini 从云端发起请求。需要自建访问入口见教程 §3.4。
+- 本仓库不含任何真实账号、令牌或域名。`worker.js` 是去标识化的模板。
+- 未附开源许可证。使用前请自行确认符合你所在环境的规定。
+
+## 已知限制
+
+- 仅支持 **Gemini 网页版**（Claude Desktop / Cursor 等客户端的 MCP + OAuth 支持不同，未适配）
+- 仅支持 **GitHub**，不支持 GitLab / Gitea
+- 一个 Worker 锁一个仓库；要用第二个仓库需再建一个
