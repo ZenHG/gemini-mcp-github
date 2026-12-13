@@ -115,7 +115,7 @@ const TOOLS = [
         },
         base: {
           type: "string",
-          description: "[ship_pr] Base branch to branch from and target with PR (default: master)."
+          description: "[ship_pr] Base branch to branch from and target with PR (defaults to the repo's default branch)."
         },
         message: {
           type: "string",
@@ -355,8 +355,11 @@ async function opBatchRead(args, env) {
         if (raw.includes("\u0000")) {
           return `# ${req.path} | SKIPPED (binary file detected)`;
         }
-        if (raw.length > MAX_READ_BYTES) {
-          return `# ${req.path} | SKIPPED (file size ${raw.length} B exceeds ${MAX_READ_BYTES} B limit)`;
+        // 体积兜底：raw.length 是 UTF-16 字符数，中文文本的 UTF-8 字节数约为其 3 倍，
+        // 直接用 enc.encode 取真实字节数，才能与 MAX_READ_BYTES 和输出里的 "B" 单位严格对齐。
+        const byteLen = enc.encode(raw).byteLength;
+        if (byteLen > MAX_READ_BYTES) {
+          return `# ${req.path} | SKIPPED (file size ${byteLen} B exceeds ${MAX_READ_BYTES} B limit)`;
         }
         const lines = raw.split(/\r?\n/);
         const total = lines.length;
