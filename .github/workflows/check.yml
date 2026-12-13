@@ -1,0 +1,32 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: worker.js 语法检查
+        run: node --check worker.js
+
+      - name: 模板占位符检查
+        run: |
+          # 模板必须保持去标识化：OWNER / REPO 只能是占位符
+          grep -q 'const OWNER = "<YOUR_GITHUB_USER>"' worker.js \
+            || { echo "::error::OWNER 不是占位符，模板可能带上了真实账号"; exit 1; }
+          grep -q 'const REPO = "<YOUR_REPO>"' worker.js \
+            || { echo "::error::REPO 不是占位符，模板可能带上了真实仓库名"; exit 1; }
+          test "$(grep -c '^const OWNER = ' worker.js)" -eq 1 \
+            || { echo "::error::OWNER 声明次数不为 1"; exit 1; }
+          test "$(grep -c '^const REPO = ' worker.js)" -eq 1 \
+            || { echo "::error::REPO 声明次数不为 1"; exit 1; }
+          echo "占位符检查通过"
