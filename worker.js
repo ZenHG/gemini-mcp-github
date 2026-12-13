@@ -7,6 +7,9 @@ const OWNER = "<YOUR_GITHUB_USER>"; // ← 必改：你的 GitHub 用户名
 const REPO = "<YOUR_REPO>"; // ← 必改：你的私有仓库名
 const PROTECTED_BRANCHES = new Set(["master", "main"]);
 const MAX_BATCH_READ = 25; // 适配 Cloudflare Workers 免费版单次 50 subrequests 限制
+// 全模块共用的 UTF-8 编码器：batch_read 体积判定、safeEqual / HMAC / b64url 都走它。
+// 声明放在顶部（而不是 OAuth 段），让「用它的函数在下方」这条顺序一眼可见。
+const enc = new TextEncoder();
 
 // 可选：绝对不许 AI 改写的文件（仓库内相对路径，大小写不敏感）。
 // 留空 = 只靠分支守卫保护。想保护某些关键文件就把路径填进来，例如：
@@ -563,8 +566,6 @@ async function handleToolCall(name, args, env) {
 
 // ───────────── OAuth 2.0（授权码 + 强制 PKCE S256 + 主人 PIN 审批），给 Gemini 网页版用 ─────────────
 
-const enc = new TextEncoder();
-
 function b64urlFromBytes(bytes) {
   let s = "";
   for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b);
@@ -715,7 +716,7 @@ button{flex:1;padding:11px 14px;border-radius:9px;border:1px solid #2a2f3a;font-
 <h1>授权 Gemini 读写 ${escapeHtml(REPO)} 仓库</h1>
 <p>客户端：<code>${escapeHtml(params.get("client_id") || "unknown")}</code><br>
 回调地址：<code>${escapeHtml(params.get("redirect_uri") || "")}</code><br>
-权限范围仅限 <code>${OWNER}/${REPO}</code>，master / main 写入由 Worker 物理禁止。</p>
+权限范围仅限 <code>${escapeHtml(OWNER)}/${escapeHtml(REPO)}</code>，master / main 写入由 Worker 物理禁止。</p>
 ${errHtml}
 <form method="POST" action="/authorize">
 ${hidden}
