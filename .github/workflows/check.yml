@@ -15,8 +15,11 @@ jobs:
         with:
           node-version: 20
 
+      # worker.js 是 ESM（含 export default），但仓库根目录没有 package.json 声明 "type": "module"。
+      # node 20.19+ 会靠 detect-module 自动识别，早于该版本则把 .js 当 CJS 解析，报 "Unexpected token 'export'"。
+      # 走 stdin + --input-type=module 显式声明为 ESM，与 node 版本无关。
       - name: worker.js 语法检查
-        run: node --check worker.js
+        run: node --input-type=module --check < worker.js
 
       - name: 模板占位符检查
         run: |

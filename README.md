@@ -40,7 +40,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 1. **仓库锁死** —— 仓库名写死在代码里，这个地址只能碰这一个仓库
 2. **分支锁死** —— `master` / `main` 在服务端被拒，只能推新分支 + 开 PR
 3. **权限最小** —— PAT 只给一个仓库，只给读 + 写文件 + 开 PR
-4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN，输错 403
+4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN（12–16 位字母+数字），输错 403
 5. **令牌短效** —— HMAC 签名，access 1 小时、refresh 30 天滑动窗口；可关闭注册口
 
 ## 说明
@@ -51,6 +51,9 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 ## 已知限制
 
-- 仅支持 **Gemini 网页版**（Claude Desktop / Cursor 等客户端的 MCP + OAuth 支持不同，未适配）
+- **OAuth 交互只实测过 Gemini 网页版**。协议层是标准 MCP Streamable HTTP + 标准 OAuth 2.0（授权码 + 强制 PKCE S256），
+  另提供静态 Bearer（`MCP_AUTH_TOKEN`）直连。所以**任何支持自定义请求头的客户端 / CLI 都能直连**，
+  只是非 Gemini 客户端的 OAuth 登录流程没人替你验证过——能用是运气，不能连不等于方案错
 - 仅支持 **GitHub**，不支持 GitLab / Gitea
 - 一个 Worker 锁一个仓库；要用第二个仓库需再建一个
+- 授权码在 2 分钟有效期内理论可重复兑换（无 KV，`code` 是无状态签名票据）。个人自托管 + PKCE + PIN 前提下可接受，见教程 §9

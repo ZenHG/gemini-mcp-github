@@ -12,8 +12,14 @@ const MAX_BATCH_READ = 25; // 适配 Cloudflare Workers 免费版单次 50 subre
 // 留空 = 只靠分支守卫保护。想保护某些关键文件就把路径填进来，例如：
 //   "config/prod.env",
 //   "docs/LEGAL.md"
-const FORBIDDEN_WRITE_PATHS = new Set([
-]);
+// ⚠️ 这里必须走归一化（trim + 去首尾斜杠 + toLowerCase），因为 validateWritePath
+// 查的是 toLowerCase() 后的路径；Set 里直接写大写会永远匹配不上，守卫静默失效。
+const FORBIDDEN_WRITE_PATHS = new Set(
+  [
+  ].map((p) => String(p).trim().replace(/^\/+|\/+$/g, "").toLowerCase())
+);
+
+const MAX_READ_BYTES = 512 * 1024; // 单文件读取上限 512 KiB，防大文件/二进制撑爆上下文与 Worker 内存
 
 const DEFAULT_ALLOWED_REDIRECT_HOSTS = [
   "gemini.google.com",
@@ -263,6 +269,12 @@ async function getBranchHeadSha(branch, env) {
   return data.ref === targetRef ? data.object?.sha || null : null;
 }
 
+// 仓库默认分支探测：未显式传 base 时用，避免硬编码 "master" 在 main 仓库上直接撞 404。
+async function getDefaultBranch(env) {
+  const repo = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}`, env);
+  return validateBranchName(repo?.default_branch || "main", { forbidProtected: false });
+}
+
 // ---------- op: list ----------
 async function opList(args, env) {
   const dirPath = cleanPath(args?.path || "", true);
@@ -334,7 +346,18 @@ async function opBatchRead(args, env) {
         if (!res.ok) {
           return `# ${req.path} | ERROR ${res.status}\n${(await res.text()).slice(0, 300)}`;
         }
+        // 体积预检：Content-Length 有时缺失（chunked），所以下面读入后还有一道硬兜底。
+        const contentLength = Number(res.headers.get("content-length") || 0);
+        if (contentLength > MAX_READ_BYTES) {
+          return `# ${req.path} | SKIPPED (file size ${contentLength} B exceeds ${MAX_READ_BYTES} B limit)`;
+        }
         const raw = await res.text();
+        if (raw.includes("\u0000")) {
+          return `# ${req.path} | SKIPPED (binary file detected)`;
+        }
+        if (raw.length > MAX_READ_BYTES) {
+          return `# ${req.path} | SKIPPED (file size ${raw.length} B exceeds ${MAX_READ_BYTES} B limit)`;
+        }
         const lines = raw.split(/\r?\n/);
         const total = lines.length;
         const start = Math.max(1, req.start_line || 1);
@@ -393,7 +416,9 @@ async function opCommits(args, env) {
 // ---------- op: ship_pr（原子建分支 + 单 Commit 推/删多文件 + 创建或更新 PR）----------
 async function opShipPr(args, env) {
   const branch = validateBranchName(args?.branch, { forbidProtected: true, env });
-  const base = validateBranchName(args?.base || "master", { forbidProtected: false });
+  const base = args?.base
+    ? validateBranchName(args.base, { forbidProtected: false })
+    : await getDefaultBranch(env);
   if (branch.toLowerCase() === base.toLowerCase()) {
     throw new Error(`Target branch "${branch}" must differ from base branch "${base}".`);
   }
@@ -896,11 +921,12 @@ function handleRegister(env) {
     client_id_issued_at: Math.floor(Date.now() / 1000),
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
-    token_endpoint_auth_method: cfg.clientSecret ? "client_secret_basic" : "none"
+    // 严禁在无鉴权的 /register 响应中回吐静态配置的 OAUTH_CLIENT_SECRET：
+    // 动态注册端点默认对匿名开放，回传等于把机密公开发给陌生人。
+    // clientFromRequest 已是「公共客户端模式」（未带 secret 放行、带了必须正确），
+    // 所以这里统一声明 none 不会影响既有连接；PKCE S256 + PIN 仍是主防线。
+    token_endpoint_auth_method: "none"
   };
-  if (cfg.clientSecret) {
-    resp.client_secret = cfg.clientSecret;
-  }
   return jsonResp(resp, 201, { "Cache-Control": "no-store" });
 }
 
