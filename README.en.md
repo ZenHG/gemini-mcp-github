@@ -46,6 +46,14 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 4. Once connected, add a plaintext variable `OAUTH_DISABLE_REGISTER=true` in Cloudflare to lock down `/register` (`POST /register` returns `403`).
 
+> **Option A field notes (verified on v2.3.1)**
+> - The authorization chain is long by design: GitHub login → Authorize (Cloudflare Workers and Pages) → install the GitHub App (choose All repositories) → possibly a 6-digit GitHub Confirm access code. If the Authorize button appears unclickable, refresh or try another browser.
+> - After the GitHub App install you may land on a "select a repository / create a Worker" page—that means the redirect lost context. **Return to this page and click Deploy to Cloudflare again** to get back to the setup form.
+> - In the form: pick your Git account → tick "Create dedicated Git repository" → any project name (it becomes the new private repo name) → fill the 6 encrypted fields → Deploy. Cloudflare creates a new private repo and pushes the template; your existing repo is untouched.
+> - If the build log shows a failed bot build `Uploading template.`, don't panic: the follow-up empty-commit build usually succeeds—go by the latest `Ready` build; otherwise click Retry build.
+> - After deploy, check Worker → Settings → Variables and Secrets: 6 encrypted secrets + plaintext variable `OAUTH_CLIENT_ID=my-repo-gemini`.
+> - Variables added manually in the dashboard (e.g. `OAUTH_DISABLE_REGISTER=true`) trigger an immediate deploy, and `keep_vars: true` in `wrangler.jsonc` keeps them from being wiped by later auto builds on git push.
+
 ### Option B: Zero-Git Single-File Paste
 
 Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWNER` and `REPO` at lines 6–7 (or set `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the 5 variables above, and deploy.
