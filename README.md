@@ -34,6 +34,14 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 2. 在 Gemini 开发者模式填入部署后的 Worker 地址（末尾带 `/`），勾选风险框并输入审批口令授权
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口
 
+> **方式 A 实测避坑（v2.3.1 已真机跑通）**
+> - 授权链路长是正常的：GitHub 登录 → Authorize（Cloudflare Workers and Pages）→ 安装 GitHub App（仓库范围选 All repositories）→ 可能要求输入 GitHub 验证码（Confirm access，6 位）。Authorize 按钮若点不动，刷新或换个浏览器重试。
+> - 装完 GitHub App 后页面可能跳到「选择存储库 / 创建 Worker」——这是跳转丢了上下文，**回到本页再点一次 Deploy 按钮**即可回到安装表单。
+> - 表单操作：Git 帐户选你自己 → 勾选「创建专用 Git 存储库」→ 项目名随意（会成为新建私有仓库名）→ 填 6 个加密项 → 部署。Cloudflare 会自动新建私有仓库并推送模板，**不会**动你原来的仓库。
+> - 部署记录里若出现一条机器人构建 `Uploading template.` 失败，别慌：通常紧接着的空提交构建会成功，以最新一条「就绪」为准；仍失败就点「重试构建」。
+> - 部署后到 Worker → 设置 → 变量和密钥核对：应有 6 个加密密钥 + 明文变量 `OAUTH_CLIENT_ID=my-repo-gemini`。
+> - 后续在面板手动加的变量（如 `OAUTH_DISABLE_REGISTER=true`）会立刻触发一次部署；`wrangler.jsonc` 里的 `keep_vars: true` 保证之后 git push 触发的自动构建也不会把它覆盖。
+
 **方式 B：单文件粘贴（推荐零基础 / 不愿授权 GitHub 给 Cloudflare 的用户）**
 1. **GitHub** → 建细粒度 PAT，只勾一个仓库，`Contents` + `Pull requests` = Read and write
 2. **Cloudflare** → 新建 Worker，粘贴 `worker.js`，改顶部 `OWNER`/`REPO`（或配环境变量），配 5 个变量
