@@ -198,7 +198,7 @@ function cleanPath(p = "", allowEmpty = false) {
     if (allowEmpty) return "";
     throw new Error("Path must not be empty.");
   }
-  if (/[\x00-\x1f\\]/.test(trimmed)) {
+  if (/[\x00-\x1f\x7f\\]/.test(trimmed)) {
     throw new Error(`Forbidden or invalid path: "${p}"`);
   }
   const segs = trimmed.split("/");
@@ -353,6 +353,10 @@ async function readTextWithLimit(res, maxBytes) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (value.includes(0)) {
+        await reader.cancel();
+        return { exceeded: false, binary: true, byteLen: totalBytes + value.byteLength, raw: "" };
+      }
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
@@ -419,6 +423,7 @@ async function opBatchRead(args, env) {
         // 体积预检：Content-Length 有时缺失（chunked），所以下面读入后还有一道硬兜底。
         const contentLength = Number(res.headers.get("content-length") || 0);
         if (contentLength > MAX_READ_BYTES) {
+          await res.body?.cancel();
           return `# ${req.path} | SKIPPED (file size ${contentLength} B exceeds ${MAX_READ_BYTES} B limit)`;
         }
         const readRes = await readTextWithLimit(res, MAX_READ_BYTES);
@@ -847,7 +852,12 @@ async function handleAuthorizePost(request, env) {
       status: 503
     });
   }
-  const form = await request.formData();
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return new Response("Bad Request: expected form data", { status: 400 });
+  }
   const redirect = String(form.get("redirect_uri") || "");
   const clientId = String(form.get("client_id") || "");
   const state = form.get("state") ? String(form.get("state")) : "";
@@ -925,7 +935,12 @@ async function clientFromRequest(request, form, env) {
 }
 
 async function handleToken(request, env) {
-  const form = await request.formData();
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return jsonResp({ error: "invalid_request" }, 400, { "Cache-Control": "no-store" });
+  }
   const grant = String(form.get("grant_type") || "");
   const client = await clientFromRequest(request, form, env);
   if (!client.ok) return jsonResp({ error: client.reason }, 401);
@@ -1106,7 +1121,7 @@ async function route(request, env) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "unified-github-mcp", version: "2.2.0" }
+        serverInfo: { name: "unified-github-mcp", version: "2.3.0" }
       }
     });
   }

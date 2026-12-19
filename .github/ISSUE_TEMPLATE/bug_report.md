@@ -13,7 +13,7 @@ labels: bug
 > - `GITHUB_TOKEN`、`.dev.vars` 内容、真实邮箱
 >
 > 如果已经贴出，请立刻到 GitHub / Cloudflare 后台**吊销并轮换**对应密钥。
-> 安全漏洞请不要开公开 Issue，改用 [私密漏洞报告](../security/advisories/new)。
+> 安全漏洞请不要开公开 Issue，改用 [私密漏洞报告](https://github.com/ZenHG/gemini-mcp-github/security/advisories/new)。
 
 ## 环境 / Environment
 - 部署方式：Cloudflare 单文件粘贴 / Deploy to Cloudflare 按钮 / wrangler 本地部署

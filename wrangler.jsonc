@@ -3,6 +3,7 @@
   "name": "gemini-mcp-github",
   "main": "./worker.js",
   "compatibility_date": "2026-12-18",
+  // 通过 Cloudflare Workers Builds 持续部署的用户：请同步修改下方占位符，避免后续 push 覆盖面板变量。
   "vars": {
     "GITHUB_OWNER": "<YOUR_GITHUB_USER>",
     "GITHUB_REPO": "<YOUR_REPO>",

@@ -262,3 +262,28 @@ test("T5/T6: OAuth PKCE flow succeeds with valid PIN, rejects wrong PIN, and loc
   const metaJson = await metaRes.json();
   assert.equal(metaJson.registration_endpoint, undefined);
 });
+
+test("JSON body to /authorize and /token returns 400 (not 500)", async () => {
+  const authRes = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: BASE_ENV.OAUTH_CLIENT_ID })
+    }),
+    BASE_ENV
+  );
+  assert.equal(authRes.status, 400);
+
+  const tokenRes = await worker.fetch(
+    new Request("https://example.workers.dev/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grant_type: "authorization_code" })
+    }),
+    BASE_ENV
+  );
+  assert.equal(tokenRes.status, 400);
+  assert.equal(tokenRes.headers.get("Cache-Control"), "no-store");
+  const tokenJson = await tokenRes.json();
+  assert.equal(tokenJson.error, "invalid_request");
+});

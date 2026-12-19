@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -42,12 +44,11 @@ jobs:
 
       - name: 开源卫生检查（禁止提交私人邮箱）
         run: |
-          AUTHOR_EMAIL="$(git log -1 --format='%ae')"
-          COMMITTER_EMAIL="$(git log -1 --format='%ce')"
-          for email in "$AUTHOR_EMAIL" "$COMMITTER_EMAIL"; do
+          while IFS= read -r email; do
+            [ -z "$email" ] && continue
             if echo "$email" | grep -Eqi '@(gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\.'; then
               echo "::error::Commit exposes personal email ($email). Switch to GitHub noreply email."
               exit 1
             fi
-          done
+          done < <(git log --all --format='%ae%n%ce' | sort -u)
           echo "Commit email hygiene passed"
