@@ -37,9 +37,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
    - Read-only: `Contents: Read-only`
    - Read & PR write: `Contents: Read and write` + `Pull requests: Read and write`
 
-2. Click **Deploy to Cloudflare** at the top of this page and fill in:
-   - Plaintext vars: `GITHUB_OWNER`, `GITHUB_REPO`, `OAUTH_CLIENT_ID` (default `my-repo-gemini`)
-   - Encrypted secrets: `GITHUB_TOKEN`, `MCP_AUTH_TOKEN` (40+ chars), `OAUTH_APPROVE_PIN` (12–16 alphanumeric chars), `OAUTH_SIGNING_SECRET` (40+ chars)
+2. Click **Deploy to Cloudflare** at the top of this page and fill in the 6 prompted encrypted secrets (`GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
 
 3. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Change app** → **Create new**:
    - **MCP Server URL**: `https://<your-worker>.workers.dev/` (trailing slash required)
