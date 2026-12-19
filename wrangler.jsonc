@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gemini-mcp-github",
+  "main": "./worker.js",
+  "compatibility_date": "2026-12-18",
+  "vars": {
+    "GITHUB_OWNER": "<YOUR_GITHUB_USER>",
+    "GITHUB_REPO": "<YOUR_REPO>",
+    "OAUTH_CLIENT_ID": "my-repo-gemini"
+  }
+}

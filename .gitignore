@@ -1,1 +1,16 @@
-.workbuddy/
+# Local secrets & Cloudflare dev vars
+.env
+.env.*
+!.env.example
+.dev.vars
+!.dev.vars.example
+*secret*
+密钥记录.txt
+
+# Build & tooling artifacts
+.wrangler/
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

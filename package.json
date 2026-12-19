@@ -1,0 +1,35 @@
+{
+  "name": "gemini-mcp-github",
+  "version": "2.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --input-type=module --check < worker.js",
+    "test": "node --test tests/worker.test.mjs"
+  },
+  "cloudflare": {
+    "bindings": {
+      "GITHUB_OWNER": {
+        "description": "Your GitHub username or organization name."
+      },
+      "GITHUB_REPO": {
+        "description": "Target private GitHub repository name."
+      },
+      "OAUTH_CLIENT_ID": {
+        "description": "Client ID entered in Gemini Developer Mode (default: my-repo-gemini)."
+      },
+      "GITHUB_TOKEN": {
+        "description": "Fine-grained GitHub PAT scoped to this single repository."
+      },
+      "MCP_AUTH_TOKEN": {
+        "description": "40+ char random token for direct CLI/script Bearer auth."
+      },
+      "OAUTH_APPROVE_PIN": {
+        "description": "12–16 char alphanumeric owner approval passphrase entered on the OAuth consent page."
+      },
+      "OAUTH_SIGNING_SECRET": {
+        "description": "40+ char random HMAC signing key for OAuth access/refresh tokens."
+      }
+    }
+  }
+}
