@@ -30,7 +30,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 ## 三步上手
 
 **方式 A：一键部署（推荐开发者）**
-1. 点击顶部 **Deploy to Cloudflare** 按钮，按页面提示填入 `GITHUB_OWNER`、`GITHUB_REPO`、`OAUTH_CLIENT_ID` 及 4 个加密密钥
+1. 点击顶部 **Deploy to Cloudflare** 按钮，按安装页提示填入 6 个加密项（`GITHUB_OWNER`、`GITHUB_REPO`、`GITHUB_TOKEN`、`MCP_AUTH_TOKEN`、`OAUTH_APPROVE_PIN`、`OAUTH_SIGNING_SECRET`）；`OAUTH_CLIENT_ID` 已默认预填为 `my-repo-gemini`
 2. 在 Gemini 开发者模式填入部署后的 Worker 地址（末尾带 `/`），勾选风险框并输入审批口令授权
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口
 
