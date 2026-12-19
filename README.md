@@ -1,5 +1,11 @@
 # Gemini MCP for GitHub Private Repos
 
+[简体中文](README.md) · [English](README.en.md) · [Security Policy](SECURITY.md)
+
+[![CI](https://github.com/ZenHG/gemini-mcp-github/actions/workflows/check.yml/badge.svg)](https://github.com/ZenHG/gemini-mcp-github/actions/workflows/check.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ZenHG/gemini-mcp-github)
+
 让 **Gemini 网页版**直接读写你的 **GitHub 私有仓库**——读文件、改文件、开 PR，但永远碰不到 `master` / `main`。
 
 不是官方功能。一个 Cloudflare Worker 同时充当 MCP 服务器和 OAuth 2.0 授权服务器，零依赖、免费托管。
@@ -21,8 +27,14 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 ## 三步上手
 
+**方式 A：一键部署（推荐开发者）**
+1. 点击顶部 **Deploy to Cloudflare** 按钮，按页面提示填入 `GITHUB_OWNER`、`GITHUB_REPO`、`OAUTH_CLIENT_ID` 及 4 个加密密钥
+2. 在 Gemini 开发者模式填入部署后的 Worker 地址（末尾带 `/`），勾选风险框并输入审批口令授权
+3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口
+
+**方式 B：单文件粘贴（推荐零基础 / 不愿授权 GitHub 给 Cloudflare 的用户）**
 1. **GitHub** → 建细粒度 PAT，只勾一个仓库，`Contents` + `Pull requests` = Read and write
-2. **Cloudflare** → 新建 Worker，贴 `worker.js`，改 `OWNER`/`REPO`，配 5 个变量
+2. **Cloudflare** → 新建 Worker，粘贴 `worker.js`，改顶部 `OWNER`/`REPO`（或配环境变量），配 5 个变量
 3. **Gemini** → 开发者模式里添加远程 MCP，填 Worker 地址，勾风险复选框，输审批口令
 
 细节看 `00-完整教程.md`，别跳自测。

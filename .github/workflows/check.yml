@@ -5,11 +5,16 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   syntax:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
@@ -20,6 +25,9 @@ jobs:
       # 走 stdin + --input-type=module 显式声明为 ESM，与 node 版本无关。
       - name: worker.js 语法检查
         run: node --input-type=module --check < worker.js
+
+      - name: 单元测试与安全守卫验证
+        run: node --test tests/worker.test.mjs
 
       - name: 模板占位符检查
         run: |
@@ -33,3 +41,14 @@ jobs:
           test "$(grep -c '^const REPO = ' worker.js)" -eq 1 \
             || { echo "::error::REPO 声明次数不为 1"; exit 1; }
           echo "占位符检查通过"
+
+      - name: 开源卫生检查（禁止提交私人邮箱）
+        run: |
+          while IFS= read -r email; do
+            [ -z "$email" ] && continue
+            if echo "$email" | grep -Eqi '@(gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\.'; then
+              echo "::error::Commit exposes personal email ($email). Switch to GitHub noreply email."
+              exit 1
+            fi
+          done < <(git log --all --format='%ae%n%ce' | sort -u)
+          echo "Commit email hygiene passed"
