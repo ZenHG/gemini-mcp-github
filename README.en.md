@@ -10,6 +10,8 @@ Connect **Gemini Web (Developer Mode)** directly to a **private GitHub repositor
 
 Zero external dependencies, zero databases/KV, free to self-host on a single **Cloudflare Worker** acting as both a Streamable HTTP MCP server and a PKCE-enforced OAuth 2.0 authorization server.
 
+Why it exists: turn your existing Gemini Web subscription quota into a real read/edit/PR coding workflow with zero extra API costs.
+
 ```text
 Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fine-Grained PAT)──▶ Private GitHub Repo
 ```
@@ -65,6 +67,15 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 4. **Owner Approval PIN**: OAuth `/authorize` requires a high-entropy `OAUTH_APPROVE_PIN` (recommended 12–16 alphanumeric chars) verified via constant-time SHA-256 comparison (`403` on mismatch).
 5. **Short-Lived Signed Tokens**: HMAC-SHA256 stateless tokens (1-hour access token, 30-day sliding refresh window), mandatory PKCE S256, redirect URI host allowlist, and post-setup `/register` kill switch.
 
+## Why not GitHub's Official Remote MCP?
+
+| Dimension | GitHub Official Remote MCP (`api.githubcopilot.com/mcp/`) | This Repo (`gemini-mcp-github`) |
+|---|---|---|
+| **Web OAuth connectivity** | No OAuth Dynamic Client Registration (DCR); GitHub OAuth Apps require a `client_secret`, which suits IDE/CLI clients with static Bearer headers | Built-in standard OAuth 2.0 (DCR + mandatory PKCE + public-client compatible), ready out of the box for Gemini Web |
+| **Web quota leverage** | Fine-grained tools (reading, branching, committing, and opening a PR take multiple rounds with larger schema overhead) | Single aggregated `repo` tool: `batch_read` reads 25 files per call, `ship_pr` commits multiple files atomically and opens a PR—collapsing many rounds into 1–2 |
+| **Safety floor when delegating** | Relies on repository Rulesets and the `/readonly` path; designed as a general multi-repo ecosystem | Server-side single-repo lock + writes blocked to `main` / `master` / default branch and `.github/workflows`, safe enough to let the web client edit code |
+| **Best fit** | IDE workflows (VS Code / Cursor / Claude Code) or managing Issues / Actions / multiple repos | Squeezing maximum value from a Gemini Web subscription at zero extra API cost while safely reading/PR-ing one private repo |
+
 ## Available MCP Tool Operations (`repo`)
 
 | `op` | Capability |
@@ -81,6 +92,14 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 - **UTF-8 Plain Text Only**: `batch_read` enforces a 512 KiB streaming cap per file and skips binaries; `ship_pr` writes text only.
 - **One Worker per Repo**: Deploy a separate Worker for each repository.
 - **Stateless Auth Code**: Without KV storage, OAuth authorization codes are stateless signed tickets (2-minute TTL). See [SECURITY.md](SECURITY.md) for the full threat model.
+
+## Common Gemini Web Gotchas
+
+- Hidden low-contrast risk checkbox at the bottom of the Gemini connection modal (Next/Connect stays grey until checked).
+- Browser autofill overwriting Client ID / Client Secret fields (`Ctrl+A` clear first).
+- `error 13` or `Auth-required` after rotating secrets/redeploying: Gemini caches stale tokens — remove and recreate the custom app instead of editing worker code.
+- Missing Developer Mode entry: try `https://gemini.google.com/devmode?hl=en` first, and verify personal `@gmail.com` + 18+ + Gemini Apps Activity enabled.
+- Gemini Tasks mode failing to reach your Worker: enable *Settings → Task settings → Network access for remote computer*.
 
 ## License
 

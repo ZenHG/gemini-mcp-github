@@ -765,15 +765,48 @@ function escapeHtml(s = "") {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function consentPage(params, { owner, repo }, errorMsg = "") {
+function isZhRequest(request) {
+  const first = String(request.headers.get("Accept-Language") || "").split(",")[0];
+  return /^\s*zh\b/i.test(first);
+}
+
+function consentPage(params, { owner, repo }, errorMsg = "", isZh = false) {
   const hidden = ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "response_type"]
     .filter((k) => params.get(k) !== null)
     .map((k) => `<input type="hidden" name="${k}" value="${escapeHtml(params.get(k))}">`)
     .join("\n");
   const errHtml = errorMsg ? `<div class="err">${escapeHtml(errorMsg)}</div>` : "";
-  return `<!doctype html><html lang="zh"><meta charset="utf-8">
+  const client = escapeHtml(params.get("client_id") || "unknown");
+  const redirect = escapeHtml(params.get("redirect_uri") || "");
+  const scope = `${escapeHtml(owner)}/${escapeHtml(repo)}`;
+  const t = isZh
+    ? {
+        lang: "zh",
+        title: `授权访问 ${escapeHtml(repo)}`,
+        h1: `授权 Gemini 读写 ${escapeHtml(repo)} 仓库`,
+        desc: `客户端：<code>${client}</code><br>
+回调地址：<code>${redirect}</code><br>
+权限范围仅限 <code>${scope}</code>，master / main 写入由 Worker 物理禁止。</p>`,
+        label: "主人审批口令（OAUTH_APPROVE_PIN）",
+        ph: "输入 Cloudflare 配置的审批口令",
+        deny: "拒绝",
+        ok: "验证并授权"
+      }
+    : {
+        lang: "en",
+        title: `Authorize access to ${escapeHtml(repo)}`,
+        h1: `Authorize Gemini to access ${escapeHtml(repo)}`,
+        desc: `Client: <code>${client}</code><br>
+Redirect URI: <code>${redirect}</code><br>
+Scope is pinned to <code>${scope}</code>; pushes to main / master / default branch and .github/workflows are blocked server-side.</p>`,
+        label: "Owner Approval PIN (OAUTH_APPROVE_PIN)",
+        ph: "Enter the approval PIN configured in Cloudflare",
+        deny: "Deny",
+        ok: "Verify & Authorize"
+      };
+  return `<!doctype html><html lang="${t.lang}"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>授权访问 ${escapeHtml(repo)}</title>
+<title>${t.title}</title>
 <style>
 body{font:16px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e6e8ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
 .card{background:#171a21;border:1px solid #2a2f3a;border-radius:14px;padding:28px 30px;max-width:520px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
@@ -789,16 +822,14 @@ button{flex:1;padding:11px 14px;border-radius:9px;border:1px solid #2a2f3a;font-
 .no{background:transparent;color:#a9b0bf}
 </style>
 <div class="card">
-<h1>授权 Gemini 读写 ${escapeHtml(repo)} 仓库</h1>
-<p>客户端：<code>${escapeHtml(params.get("client_id") || "unknown")}</code><br>
-回调地址：<code>${escapeHtml(params.get("redirect_uri") || "")}</code><br>
-权限范围仅限 <code>${escapeHtml(owner)}/${escapeHtml(repo)}</code>，master / main 写入由 Worker 物理禁止。</p>
+<h1>${t.h1}</h1>
+<p>${t.desc}
 ${errHtml}
 <form method="POST" action="/authorize">
 ${hidden}
-<label for="pin">主人审批口令（OAUTH_APPROVE_PIN）</label>
-<input id="pin" name="pin" type="password" autocomplete="off" placeholder="输入 Cloudflare 配置的审批口令">
-<div class="row"><button class="no" name="deny" value="1">拒绝</button><button class="ok" name="approve" value="1">验证并授权</button></div>
+<label for="pin">${t.label}</label>
+<input id="pin" name="pin" type="password" autocomplete="off" placeholder="${t.ph}">
+<div class="row"><button class="no" name="deny" value="1">${t.deny}</button><button class="ok" name="approve" value="1">${t.ok}</button></div>
 </form>
 </div></html>`;
 }
@@ -836,7 +867,7 @@ async function handleAuthorizeGet(request, env) {
   if (!codeChallenge || method !== "S256") {
     return new Response("PKCE S256 code_challenge is required", { status: 400 });
   }
-  return new Response(consentPage(params, target), { headers: CONSENT_HEADERS });
+  return new Response(consentPage(params, target, "", isZhRequest(request)), { headers: CONSENT_HEADERS });
 }
 
 async function handleAuthorizePost(request, env) {
@@ -885,10 +916,19 @@ async function handleAuthorizePost(request, env) {
       const v = form.get(k);
       if (v !== null) params.set(k, String(v));
     }
-    return new Response(consentPage(params, target, "审批口令错误，授权已拒绝。"), {
-      status: 403,
-      headers: CONSENT_HEADERS
-    });
+    const isZh = isZhRequest(request);
+    return new Response(
+      consentPage(
+        params,
+        target,
+        isZh ? "审批口令错误，授权已拒绝。" : "Invalid approval PIN. Authorization denied.",
+        isZh
+      ),
+      {
+        status: 403,
+        headers: CONSENT_HEADERS
+      }
+    );
   }
 
   const code = await signPayload(
@@ -1121,7 +1161,7 @@ async function route(request, env) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "unified-github-mcp", version: "2.3.0" }
+        serverInfo: { name: "unified-github-mcp", version: "2.3.1" }
       }
     });
   }
