@@ -1,5 +1,5 @@
 // worker.js —— 单工具聚合 GitHub MCP 模板（1 次授权 · 锁死单仓库 · 物理禁写 master/main）
-// ⚠️ 部署前必须改下面 OWNER / REPO 两个常量，否则连不上你自己的仓库。
+// ⚠️ 部署前请修改下面 OWNER / REPO 两个常量，或在 Cloudflare 环境变量中设置 GITHUB_OWNER / GITHUB_REPO。
 // 鉴权：MCP 端点支持直连 Bearer（MCP_AUTH_TOKEN）或 OAuth 2.0 签发的短效签名 access_token；
 // OAuth 2.0（授权码 + 强制 PKCE S256 + 主人审批口令 OAUTH_APPROVE_PIN + redirect_uri 白名单），供 Gemini 网页版连接。
 
@@ -32,17 +32,38 @@ const DEFAULT_ALLOWED_REDIRECT_HOSTS = [
   ".googleapis.com"
 ];
 
+function getRepoTarget(env) {
+  const owner = String(env?.GITHUB_OWNER || OWNER).trim();
+  const repo = String(env?.GITHUB_REPO || REPO).trim();
+  if (
+    !owner ||
+    !repo ||
+    owner === "<YOUR_GITHUB_USER>" ||
+    repo === "<YOUR_REPO>" ||
+    /[\s/<>\\]/.test(owner) ||
+    /[\s/<>\\]/.test(repo)
+  ) {
+    throw new Error(
+      "Worker misconfigured: configure GITHUB_OWNER and GITHUB_REPO env vars (or replace OWNER / REPO constants at the top of worker.js)."
+    );
+  }
+  return { owner, repo };
+}
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version"
 };
 
-const TOOLS = [
+function getTools(env) {
+  const targetOwner = String(env?.GITHUB_OWNER || OWNER).trim();
+  const targetRepo = String(env?.GITHUB_REPO || REPO).trim();
+  return [
   {
     name: "repo",
     description:
-      `Unified MCP tool locked to ${OWNER}/${REPO}. Supports: ` +
+      `Unified MCP tool locked to ${targetOwner}/${targetRepo}. Supports: ` +
       "list (directory/tree listing), batch_read (read 1..25 plain-text files with optional line ranges), " +
       "commits (list recent commits or inspect a single commit diff), and " +
       "ship_pr (atomically create/update a non-master/main branch, push/delete multiple files in 1 commit, and open/update a Pull Request).",
@@ -161,7 +182,8 @@ const TOOLS = [
       required: ["op"]
     }
   }
-];
+  ];
+}
 
 function jsonResp(payload, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(payload), {
@@ -176,8 +198,11 @@ function cleanPath(p = "", allowEmpty = false) {
     if (allowEmpty) return "";
     throw new Error("Path must not be empty.");
   }
+  if (/[\x00-\x1f\x7f\\]/.test(trimmed)) {
+    throw new Error(`Forbidden or invalid path: "${p}"`);
+  }
   const segs = trimmed.split("/");
-  if (segs.some((s) => !s || s === "." || s === ".." || s === ".git")) {
+  if (segs.some((s) => !s || s === "." || s === ".." || s.toLowerCase() === ".git")) {
     throw new Error(`Forbidden or invalid path: "${p}"`);
   }
   return trimmed;
@@ -186,7 +211,7 @@ function cleanPath(p = "", allowEmpty = false) {
 function validateWritePath(p) {
   const clean = cleanPath(p);
   const lower = clean.toLowerCase();
-  if (lower.startsWith(".github/workflows/")) {
+  if (lower === ".github/workflows" || lower.startsWith(".github/workflows/")) {
     throw new Error(`Write blocked by Worker guardrail: modifying GitHub Actions workflow "${clean}" is forbidden.`);
   }
   if (FORBIDDEN_WRITE_PATHS.has(lower)) {
@@ -257,7 +282,8 @@ async function ghJson(url, env, options = {}) {
 
 // 精确匹配分支 HEAD SHA，避免 GitHub /git/ref 在存在同名分支前缀时返回数组导致误判
 async function getBranchHeadSha(branch, env) {
-  const url = `https://api.github.com/repos/${OWNER}/${REPO}/git/ref/heads/${encodePathSegments(branch)}`;
+  const { owner, repo } = getRepoTarget(env);
+  const url = `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${encodePathSegments(branch)}`;
   const res = await fetch(url, { headers: ghHeaders(env) });
   if (res.status === 404) return null;
   if (!res.ok) {
@@ -274,18 +300,20 @@ async function getBranchHeadSha(branch, env) {
 
 // 仓库默认分支探测：未显式传 base 时用，避免硬编码 "master" 在 main 仓库上直接撞 404。
 async function getDefaultBranch(env) {
-  const repo = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}`, env);
-  return validateBranchName(repo?.default_branch || "main", { forbidProtected: false });
+  const { owner, repo } = getRepoTarget(env);
+  const repoMeta = await ghJson(`https://api.github.com/repos/${owner}/${repo}`, env);
+  return validateBranchName(repoMeta?.default_branch || "main", { forbidProtected: false });
 }
 
 // ---------- op: list ----------
 async function opList(args, env) {
+  const { owner, repo } = getRepoTarget(env);
   const dirPath = cleanPath(args?.path || "", true);
   const ref = args?.ref ? String(args.ref).trim() : "";
 
   if (args?.recursive) {
     const treeRef = ref || "HEAD";
-    const url = `https://api.github.com/repos/${OWNER}/${REPO}/git/trees/${encodeURIComponent(treeRef)}?recursive=1`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(treeRef)}?recursive=1`;
     const data = await ghJson(url, env);
     const prefix = dirPath ? `${dirPath}/` : "";
     const matched = (data.tree || []).filter((e) => !prefix || e.path.startsWith(prefix));
@@ -297,7 +325,7 @@ async function opList(args, env) {
   }
 
   const encoded = dirPath ? encodePathSegments(dirPath) : "";
-  const url = new URL(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${encoded}`);
+  const url = new URL(`https://api.github.com/repos/${owner}/${repo}/contents/${encoded}`);
   if (ref) url.searchParams.set("ref", ref);
   const data = await ghJson(url.toString(), env);
   if (!Array.isArray(data)) {
@@ -309,8 +337,51 @@ async function opList(args, env) {
   return `# list ${dirPath || "/"}${ref ? ` @ ${ref}` : ""} | ${data.length} entries\n\n${lines.join("\n")}`;
 }
 
+// 流式读取响应体，超过上限立即 cancel，防止 chunked 大文件撑爆 Worker 内存
+async function readTextWithLimit(res, maxBytes) {
+  if (!res.body) {
+    const raw = await res.text();
+    const byteLen = enc.encode(raw).byteLength;
+    if (byteLen > maxBytes) return { exceeded: true, binary: false, byteLen, raw: "" };
+    if (raw.includes("\u0000")) return { exceeded: false, binary: true, byteLen, raw: "" };
+    return { exceeded: false, binary: false, byteLen, raw };
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.includes(0)) {
+        await reader.cancel();
+        return { exceeded: false, binary: true, byteLen: totalBytes + value.byteLength, raw: "" };
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return { exceeded: true, binary: false, byteLen: totalBytes, raw: "" };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  if (merged.includes(0)) {
+    return { exceeded: false, binary: true, byteLen: totalBytes, raw: "" };
+  }
+  return { exceeded: false, binary: false, byteLen: totalBytes, raw: new TextDecoder().decode(merged) };
+}
+
 // ---------- op: batch_read ----------
 async function opBatchRead(args, env) {
+  const { owner, repo } = getRepoTarget(env);
   const ref = args?.ref ? String(args.ref).trim() : "";
   const defaultStart = Number(args?.start_line) || 1;
   const defaultEnd = Number(args?.end_line) || 0;
@@ -341,7 +412,7 @@ async function opBatchRead(args, env) {
   const blocks = await Promise.all(
     requests.map(async (req) => {
       try {
-        const url = new URL(`https://api.github.com/repos/${OWNER}/${REPO}/contents/${encodePathSegments(req.path)}`);
+        const url = new URL(`https://api.github.com/repos/${owner}/${repo}/contents/${encodePathSegments(req.path)}`);
         if (ref) url.searchParams.set("ref", ref);
         const res = await fetch(url.toString(), {
           headers: ghHeaders(env, "application/vnd.github.raw+json")
@@ -352,18 +423,17 @@ async function opBatchRead(args, env) {
         // 体积预检：Content-Length 有时缺失（chunked），所以下面读入后还有一道硬兜底。
         const contentLength = Number(res.headers.get("content-length") || 0);
         if (contentLength > MAX_READ_BYTES) {
+          await res.body?.cancel();
           return `# ${req.path} | SKIPPED (file size ${contentLength} B exceeds ${MAX_READ_BYTES} B limit)`;
         }
-        const raw = await res.text();
-        if (raw.includes("\u0000")) {
+        const readRes = await readTextWithLimit(res, MAX_READ_BYTES);
+        if (readRes.exceeded) {
+          return `# ${req.path} | SKIPPED (file size >${MAX_READ_BYTES} B exceeds ${MAX_READ_BYTES} B limit)`;
+        }
+        if (readRes.binary) {
           return `# ${req.path} | SKIPPED (binary file detected)`;
         }
-        // 体积兜底：raw.length 是 UTF-16 字符数，中文文本的 UTF-8 字节数约为其 3 倍，
-        // 直接用 enc.encode 取真实字节数，才能与 MAX_READ_BYTES 和输出里的 "B" 单位严格对齐。
-        const byteLen = enc.encode(raw).byteLength;
-        if (byteLen > MAX_READ_BYTES) {
-          return `# ${req.path} | SKIPPED (file size ${byteLen} B exceeds ${MAX_READ_BYTES} B limit)`;
-        }
+        const raw = readRes.raw;
         const lines = raw.split(/\r?\n/);
         const total = lines.length;
         const start = Math.max(1, req.start_line || 1);
@@ -382,9 +452,10 @@ async function opBatchRead(args, env) {
 
 // ---------- op: commits ----------
 async function opCommits(args, env) {
+  const { owner, repo } = getRepoTarget(env);
   if (args?.sha) {
     const sha = String(args.sha).trim();
-    const url = `https://api.github.com/repos/${OWNER}/${REPO}/commits/${encodeURIComponent(sha)}`;
+    const url = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`;
     const c = await ghJson(url, env);
     const files = (c.files || []).map((f) => {
       const meta = `- [${f.status}] ${f.filename} (+${f.additions}/-${f.deletions})`;
@@ -404,7 +475,7 @@ async function opCommits(args, env) {
   }
 
   const limit = Math.min(30, Math.max(1, Number(args?.limit) || 10));
-  const url = new URL(`https://api.github.com/repos/${OWNER}/${REPO}/commits`);
+  const url = new URL(`https://api.github.com/repos/${owner}/${repo}/commits`);
   url.searchParams.set("per_page", String(limit));
   if (args?.ref) url.searchParams.set("sha", String(args.ref).trim());
   if (args?.path) url.searchParams.set("path", cleanPath(args.path));
@@ -421,10 +492,15 @@ async function opCommits(args, env) {
 
 // ---------- op: ship_pr（原子建分支 + 单 Commit 推/删多文件 + 创建或更新 PR）----------
 async function opShipPr(args, env) {
+  const { owner, repo } = getRepoTarget(env);
   const branch = validateBranchName(args?.branch, { forbidProtected: true, env });
+  const defaultBranch = await getDefaultBranch(env);
+  if (branch.toLowerCase() === defaultBranch.toLowerCase()) {
+    throw new Error(`Write blocked by Worker guardrail: pushing to default branch "${branch}" is forbidden.`);
+  }
   const base = args?.base
     ? validateBranchName(args.base, { forbidProtected: false })
-    : await getDefaultBranch(env);
+    : defaultBranch;
   if (branch.toLowerCase() === base.toLowerCase()) {
     throw new Error(`Target branch "${branch}" must differ from base branch "${base}".`);
   }
@@ -471,27 +547,27 @@ async function opShipPr(args, env) {
 
   // 3. 获取父提交的 Tree SHA -> 创建新 Tree -> 创建新 Commit
   const parentCommit = await ghJson(
-    `https://api.github.com/repos/${OWNER}/${REPO}/git/commits/${parentCommitSha}`,
+    `https://api.github.com/repos/${owner}/${repo}/git/commits/${parentCommitSha}`,
     env
   );
-  const newTree = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/git/trees`, env, {
+  const newTree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees`, env, {
     method: "POST",
     body: JSON.stringify({ base_tree: parentCommit.tree.sha, tree: treeEntries })
   });
-  const newCommit = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/git/commits`, env, {
+  const newCommit = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/commits`, env, {
     method: "POST",
     body: JSON.stringify({ message, tree: newTree.sha, parents: [parentCommitSha] })
   });
 
   // 4. 原子创建或快进更新目标分支（仅在新 Commit 成功后写入 ref，杜绝空分支残留）
   if (!branchExisted) {
-    await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/git/refs`, env, {
+    await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/refs`, env, {
       method: "POST",
       body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: newCommit.sha })
     });
   } else {
     await ghJson(
-      `https://api.github.com/repos/${OWNER}/${REPO}/git/refs/heads/${encodePathSegments(branch)}`,
+      `https://api.github.com/repos/${owner}/${repo}/git/refs/heads/${encodePathSegments(branch)}`,
       env,
       { method: "PATCH", body: JSON.stringify({ sha: newCommit.sha, force: false }) }
     );
@@ -501,9 +577,9 @@ async function opShipPr(args, env) {
   const shouldCreatePr = args?.create_pr !== false;
   let prSummary = "PR: skipped (create_pr=false)";
   if (shouldCreatePr) {
-    const pullsUrl = new URL(`https://api.github.com/repos/${OWNER}/${REPO}/pulls`);
+    const pullsUrl = new URL(`https://api.github.com/repos/${owner}/${repo}/pulls`);
     pullsUrl.searchParams.set("state", "open");
-    pullsUrl.searchParams.set("head", `${OWNER}:${branch}`);
+    pullsUrl.searchParams.set("head", `${owner}:${branch}`);
     pullsUrl.searchParams.set("base", base);
     const openPrs = await ghJson(pullsUrl.toString(), env);
 
@@ -513,7 +589,7 @@ async function opShipPr(args, env) {
         const patchBody = {};
         if (args.pr_title) patchBody.title = String(args.pr_title);
         if (args.pr_body !== undefined) patchBody.body = String(args.pr_body);
-        pr = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/pulls/${pr.number}`, env, {
+        pr = await ghJson(`https://api.github.com/repos/${owner}/${repo}/pulls/${pr.number}`, env, {
           method: "PATCH",
           body: JSON.stringify(patchBody)
         });
@@ -523,7 +599,7 @@ async function opShipPr(args, env) {
       }
     } else {
       const prTitle = String(args?.pr_title || message.split(/\r?\n/)[0]).trim();
-      const pr = await ghJson(`https://api.github.com/repos/${OWNER}/${REPO}/pulls`, env, {
+      const pr = await ghJson(`https://api.github.com/repos/${owner}/${repo}/pulls`, env, {
         method: "POST",
         body: JSON.stringify({
           title: prTitle,
@@ -538,7 +614,7 @@ async function opShipPr(args, env) {
   }
 
   return [
-    `# ship_pr OK (${OWNER}/${REPO})`,
+    `# ship_pr OK (${owner}/${repo})`,
     `Branch: ${branch} (${branchExisted ? "updated" : `created from ${base}`})`,
     `Commit: ${newCommit.sha}`,
     `Changes: ${files.length} written, ${deletePaths.length} deleted`,
@@ -689,7 +765,7 @@ function escapeHtml(s = "") {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-function consentPage(params, errorMsg = "") {
+function consentPage(params, { owner, repo }, errorMsg = "") {
   const hidden = ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "response_type"]
     .filter((k) => params.get(k) !== null)
     .map((k) => `<input type="hidden" name="${k}" value="${escapeHtml(params.get(k))}">`)
@@ -697,7 +773,7 @@ function consentPage(params, errorMsg = "") {
   const errHtml = errorMsg ? `<div class="err">${escapeHtml(errorMsg)}</div>` : "";
   return `<!doctype html><html lang="zh"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>授权访问 ${escapeHtml(REPO)}</title>
+<title>授权访问 ${escapeHtml(repo)}</title>
 <style>
 body{font:16px/1.6 -apple-system,Segoe UI,Roboto,sans-serif;background:#0f1115;color:#e6e8ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
 .card{background:#171a21;border:1px solid #2a2f3a;border-radius:14px;padding:28px 30px;max-width:520px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
@@ -713,10 +789,10 @@ button{flex:1;padding:11px 14px;border-radius:9px;border:1px solid #2a2f3a;font-
 .no{background:transparent;color:#a9b0bf}
 </style>
 <div class="card">
-<h1>授权 Gemini 读写 ${escapeHtml(REPO)} 仓库</h1>
+<h1>授权 Gemini 读写 ${escapeHtml(repo)} 仓库</h1>
 <p>客户端：<code>${escapeHtml(params.get("client_id") || "unknown")}</code><br>
 回调地址：<code>${escapeHtml(params.get("redirect_uri") || "")}</code><br>
-权限范围仅限 <code>${escapeHtml(OWNER)}/${escapeHtml(REPO)}</code>，master / main 写入由 Worker 物理禁止。</p>
+权限范围仅限 <code>${escapeHtml(owner)}/${escapeHtml(repo)}</code>，master / main 写入由 Worker 物理禁止。</p>
 ${errHtml}
 <form method="POST" action="/authorize">
 ${hidden}
@@ -731,10 +807,18 @@ const CONSENT_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "frame-ancestors 'none'"
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
 };
 
 async function handleAuthorizeGet(request, env) {
+  let target;
+  try {
+    target = getRepoTarget(env);
+  } catch (err) {
+    return new Response(err.message, { status: 503 });
+  }
   const cfg = oauthCfg(env);
   if (!cfg.approvePin || !cfg.signingSecret) {
     return new Response("OAuth not ready: configure OAUTH_APPROVE_PIN and OAUTH_SIGNING_SECRET in Cloudflare.", {
@@ -752,17 +836,28 @@ async function handleAuthorizeGet(request, env) {
   if (!codeChallenge || method !== "S256") {
     return new Response("PKCE S256 code_challenge is required", { status: 400 });
   }
-  return new Response(consentPage(params), { headers: CONSENT_HEADERS });
+  return new Response(consentPage(params, target), { headers: CONSENT_HEADERS });
 }
 
 async function handleAuthorizePost(request, env) {
+  let target;
+  try {
+    target = getRepoTarget(env);
+  } catch (err) {
+    return new Response(err.message, { status: 503 });
+  }
   const cfg = oauthCfg(env);
   if (!cfg.approvePin || !cfg.signingSecret) {
     return new Response("OAuth not ready: configure OAUTH_APPROVE_PIN and OAUTH_SIGNING_SECRET in Cloudflare.", {
       status: 503
     });
   }
-  const form = await request.formData();
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return new Response("Bad Request: expected form data", { status: 400 });
+  }
   const redirect = String(form.get("redirect_uri") || "");
   const clientId = String(form.get("client_id") || "");
   const state = form.get("state") ? String(form.get("state")) : "";
@@ -776,11 +871,11 @@ async function handleAuthorizePost(request, env) {
     return new Response("PKCE S256 code_challenge is required", { status: 400 });
   }
 
-  const target = new URL(redirect);
+  const redirectUrl = new URL(redirect);
   if (form.get("deny")) {
-    target.searchParams.set("error", "access_denied");
-    if (state) target.searchParams.set("state", state);
-    return Response.redirect(target.toString(), 302);
+    redirectUrl.searchParams.set("error", "access_denied");
+    if (state) redirectUrl.searchParams.set("state", state);
+    return Response.redirect(redirectUrl.toString(), 302);
   }
 
   const submittedPin = String(form.get("pin") || "");
@@ -790,7 +885,7 @@ async function handleAuthorizePost(request, env) {
       const v = form.get(k);
       if (v !== null) params.set(k, String(v));
     }
-    return new Response(consentPage(params, "审批口令错误，授权已拒绝。"), {
+    return new Response(consentPage(params, target, "审批口令错误，授权已拒绝。"), {
       status: 403,
       headers: CONSENT_HEADERS
     });
@@ -807,9 +902,9 @@ async function handleAuthorizePost(request, env) {
     },
     cfg.signingSecret
   );
-  target.searchParams.set("code", code);
-  if (state) target.searchParams.set("state", state);
-  return Response.redirect(target.toString(), 302);
+  redirectUrl.searchParams.set("code", code);
+  if (state) redirectUrl.searchParams.set("state", state);
+  return Response.redirect(redirectUrl.toString(), 302);
 }
 
 async function clientFromRequest(request, form, env) {
@@ -840,7 +935,12 @@ async function clientFromRequest(request, form, env) {
 }
 
 async function handleToken(request, env) {
-  const form = await request.formData();
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return jsonResp({ error: "invalid_request" }, 400, { "Cache-Control": "no-store" });
+  }
   const grant = String(form.get("grant_type") || "");
   const client = await clientFromRequest(request, form, env);
   if (!client.ok) return jsonResp({ error: client.reason }, 401);
@@ -960,7 +1060,8 @@ export default {
     try {
       return await route(request, env);
     } catch (err) {
-      return jsonResp({ error: "worker_exception", detail: String((err && err.message) || err) }, 500);
+      console.error("worker_exception:", err);
+      return jsonResp({ error: "worker_exception" }, 500);
     }
   }
 };
@@ -1020,7 +1121,7 @@ async function route(request, env) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "unified-github-mcp", version: "2.2.0" }
+        serverInfo: { name: "unified-github-mcp", version: "2.3.0" }
       }
     });
   }
@@ -1030,7 +1131,7 @@ async function route(request, env) {
   }
 
   if (method === "tools/list") {
-    return jsonResp({ jsonrpc: "2.0", id, result: { tools: TOOLS } });
+    return jsonResp({ jsonrpc: "2.0", id, result: { tools: getTools(env) } });
   }
 
   if (method === "tools/call") {

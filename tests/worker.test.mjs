@@ -1,0 +1,289 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../worker.js";
+
+const BASE_ENV = {
+  GITHUB_OWNER: "acme",
+  GITHUB_REPO: "secret-repo",
+  GITHUB_TOKEN: "mock_github_token_not_real",
+  MCP_AUTH_TOKEN: "static-bearer-token-1234567890",
+  OAUTH_CLIENT_ID: "my-repo-gemini",
+  OAUTH_APPROVE_PIN: "BluePine74Mint",
+  OAUTH_SIGNING_SECRET: "hmac-signing-secret-1234567890"
+};
+
+function mcpReq(body, token = BASE_ENV.MCP_AUTH_TOKEN) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return new Request("https://example.workers.dev/", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body)
+  });
+}
+
+async function sha256B64Url(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  let s = "";
+  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+test("T1: unauthenticated MCP request returns 401 with resource_metadata", async () => {
+  const res = await worker.fetch(mcpReq({ jsonrpc: "2.0", id: 1, method: "tools/list" }, ""), BASE_ENV);
+  assert.equal(res.status, 401);
+  assert.match(res.headers.get("WWW-Authenticate") || "", /resource_metadata=/);
+});
+
+test("T2: authenticated tools/list resolves env GITHUB_OWNER/GITHUB_REPO", async () => {
+  const res = await worker.fetch(mcpReq({ jsonrpc: "2.0", id: 1, method: "tools/list" }), BASE_ENV);
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.result.tools[0].name, "repo");
+  assert.match(data.result.tools[0].description, /acme\/secret-repo/);
+});
+
+test("Fail-closed when OWNER/REPO placeholders are not replaced", async () => {
+  const envNoRepo = { ...BASE_ENV };
+  delete envNoRepo.GITHUB_OWNER;
+  delete envNoRepo.GITHUB_REPO;
+
+  const authRes = await worker.fetch(
+    new Request(
+      "https://example.workers.dev/authorize?client_id=my-repo-gemini&redirect_uri=https://gemini.google.com/cb&code_challenge=abc&code_challenge_method=S256"
+    ),
+    envNoRepo
+  );
+  assert.equal(authRes.status, 503);
+
+  const toolRes = await worker.fetch(
+    mcpReq({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "repo", arguments: { op: "list" } } }),
+    envNoRepo
+  );
+  const json = await toolRes.json();
+  assert.equal(json.result.isError, true);
+  assert.match(json.result.content[0].text, /Worker misconfigured/);
+});
+
+test("T4: ship_pr blocks master, MAIN, and non-standard default branch", async () => {
+  for (const branch of ["master", "MAIN"]) {
+    const res = await worker.fetch(
+      mcpReq({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: {
+          name: "repo",
+          arguments: { op: "ship_pr", branch, message: "test", files: [{ path: "a.txt", content: "1" }] }
+        }
+      }),
+      BASE_ENV
+    );
+    const json = await res.json();
+    assert.equal(json.result.isError, true);
+    assert.match(json.result.content[0].text, /Write blocked by Worker guardrail/);
+  }
+
+  // Non-standard default branch ("trunk") must also be blocked even when base is explicitly set to another branch
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/repos/acme/secret-repo")) {
+      return new Response(JSON.stringify({ default_branch: "trunk" }), { status: 200 });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  };
+  try {
+    const res = await worker.fetch(
+      mcpReq({
+        jsonrpc: "2.0",
+        id: 4,
+        method: "tools/call",
+        params: {
+          name: "repo",
+          arguments: {
+            op: "ship_pr",
+            branch: "trunk",
+            base: "other-branch",
+            message: "bypass attempt",
+            files: [{ path: "a.txt", content: "1" }]
+          }
+        }
+      }),
+      BASE_ENV
+    );
+    const json = await res.json();
+    assert.equal(json.result.isError, true);
+    assert.match(json.result.content[0].text, /pushing to default branch "trunk" is forbidden/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("Path guardrails block .GIT, backslashes, traversal, and .github/workflows", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ default_branch: "main" }), { status: 200 });
+  try {
+    const badPaths = [
+      ".GIT/config",
+      ".git/hooks/pre-commit",
+      "../escape.txt",
+      "foo\\bar.txt",
+      ".github/workflows",
+      ".github/workflows/ci.yml"
+    ];
+    for (const badPath of badPaths) {
+      const res = await worker.fetch(
+        mcpReq({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: {
+            name: "repo",
+            arguments: { op: "ship_pr", branch: "feat/test", message: "m", files: [{ path: badPath, content: "x" }] }
+          }
+        }),
+        BASE_ENV
+      );
+      const json = await res.json();
+      assert.equal(json.result.isError, true, `Expected path to be blocked: ${badPath}`);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("batch_read aborts chunked payloads > 512 KiB and skips binary NUL files", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("huge.txt")) {
+      const chunk = new Uint8Array(200 * 1024).fill(65);
+      const stream = new ReadableStream({
+        start(ctrl) {
+          ctrl.enqueue(chunk);
+          ctrl.enqueue(chunk);
+          ctrl.enqueue(chunk); // 600 KiB total, no Content-Length header
+          ctrl.close();
+        }
+      });
+      return new Response(stream, { status: 200 });
+    }
+    if (u.includes("bin.dat")) {
+      return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]), { status: 200 });
+    }
+    return new Response("line1\nline2", { status: 200 });
+  };
+  try {
+    const res = await worker.fetch(
+      mcpReq({
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: { name: "repo", arguments: { op: "batch_read", paths: ["huge.txt", "bin.dat", "ok.txt"] } }
+      }),
+      BASE_ENV
+    );
+    const json = await res.json();
+    const text = json.result.content[0].text;
+    assert.match(text, /huge\.txt \| SKIPPED/);
+    assert.match(text, /bin\.dat \| SKIPPED \(binary file detected\)/);
+    assert.match(text, /ok\.txt \| lines 1-2 of 2/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("T5/T6: OAuth PKCE flow succeeds with valid PIN, rejects wrong PIN, and locks /register", async () => {
+  const verifier = "verifier-1234567890-abcdefghijklmnopqrstuvwxyz-123456";
+  const challenge = await sha256B64Url(verifier);
+  const redirectUri = "https://oauth-redirect.googleusercontent.com/r/test";
+
+  // Wrong PIN -> 403 + security headers
+  const badForm = new URLSearchParams({
+    client_id: BASE_ENV.OAUTH_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    pin: "wrong-pin"
+  });
+  const badRes = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", { method: "POST", body: badForm }),
+    BASE_ENV
+  );
+  assert.equal(badRes.status, 403);
+  assert.equal(badRes.headers.get("Referrer-Policy"), "no-referrer");
+  assert.equal(badRes.headers.get("X-Content-Type-Options"), "nosniff");
+
+  // Valid PIN -> 302 with code
+  badForm.set("pin", BASE_ENV.OAUTH_APPROVE_PIN);
+  const okAuthRes = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", { method: "POST", body: badForm }),
+    BASE_ENV
+  );
+  assert.equal(okAuthRes.status, 302);
+  const loc = new URL(okAuthRes.headers.get("Location"));
+  const code = loc.searchParams.get("code");
+  assert.ok(code && code.length > 50);
+
+  // Exchange code + PKCE verifier -> 200 access_token
+  const tokenForm = new URLSearchParams({
+    grant_type: "authorization_code",
+    client_id: BASE_ENV.OAUTH_CLIENT_ID,
+    code,
+    code_verifier: verifier
+  });
+  const tokenRes = await worker.fetch(
+    new Request("https://example.workers.dev/token", { method: "POST", body: tokenForm }),
+    BASE_ENV
+  );
+  assert.equal(tokenRes.status, 200);
+  const tokenJson = await tokenRes.json();
+  assert.ok(tokenJson.access_token);
+
+  // Access token works on MCP endpoint
+  const mcpRes = await worker.fetch(
+    mcpReq({ jsonrpc: "2.0", id: 7, method: "ping" }, tokenJson.access_token),
+    BASE_ENV
+  );
+  assert.equal(mcpRes.status, 200);
+
+  // OAUTH_DISABLE_REGISTER=true blocks /register & strips metadata
+  const lockedEnv = { ...BASE_ENV, OAUTH_DISABLE_REGISTER: "true" };
+  const regRes = await worker.fetch(
+    new Request("https://example.workers.dev/register", { method: "POST", body: "{}" }),
+    lockedEnv
+  );
+  assert.equal(regRes.status, 403);
+  const metaRes = await worker.fetch(
+    new Request("https://example.workers.dev/.well-known/oauth-authorization-server"),
+    lockedEnv
+  );
+  const metaJson = await metaRes.json();
+  assert.equal(metaJson.registration_endpoint, undefined);
+});
+
+test("JSON body to /authorize and /token returns 400 (not 500)", async () => {
+  const authRes = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_id: BASE_ENV.OAUTH_CLIENT_ID })
+    }),
+    BASE_ENV
+  );
+  assert.equal(authRes.status, 400);
+
+  const tokenRes = await worker.fetch(
+    new Request("https://example.workers.dev/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ grant_type: "authorization_code" })
+    }),
+    BASE_ENV
+  );
+  assert.equal(tokenRes.status, 400);
+  assert.equal(tokenRes.headers.get("Cache-Control"), "no-store");
+  const tokenJson = await tokenRes.json();
+  assert.equal(tokenJson.error, "invalid_request");
+});
