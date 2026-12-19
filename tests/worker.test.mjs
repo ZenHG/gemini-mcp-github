@@ -287,3 +287,63 @@ test("JSON body to /authorize and /token returns 400 (not 500)", async () => {
   const tokenJson = await tokenRes.json();
   assert.equal(tokenJson.error, "invalid_request");
 });
+
+test("Consent page adapts to Accept-Language (en vs zh)", async () => {
+  const verifier = "verifier-1234567890-abcdefghijklmnopqrstuvwxyz-123456";
+  const challenge = await sha256B64Url(verifier);
+  const redirectUri = "https://oauth-redirect.googleusercontent.com/r/test";
+  const authGetUrl = `https://example.workers.dev/authorize?client_id=${BASE_ENV.OAUTH_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&code_challenge=${challenge}&code_challenge_method=S256`;
+
+  // English: GET + wrong-PIN POST
+  const enGet = await worker.fetch(
+    new Request(authGetUrl, { headers: { "Accept-Language": "en-US,en;q=0.9" } }),
+    BASE_ENV
+  );
+  const enHtml = await enGet.text();
+  assert.match(enHtml, /<html lang="en">/);
+  assert.match(enHtml, /Authorize Gemini to access secret-repo/);
+  assert.match(enHtml, /Owner Approval PIN/);
+  assert.doesNotMatch(enHtml, /[\u4e00-\u9fff]/);
+
+  const enForm = new URLSearchParams({
+    client_id: BASE_ENV.OAUTH_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    pin: "wrong-pin"
+  });
+  const enPost = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", {
+      method: "POST",
+      headers: { "Accept-Language": "en-US,en;q=0.9" },
+      body: enForm
+    }),
+    BASE_ENV
+  );
+  const enPostHtml = await enPost.text();
+  assert.equal(enPost.status, 403);
+  assert.match(enPostHtml, /Invalid approval PIN\. Authorization denied\./);
+  assert.doesNotMatch(enPostHtml, /[\u4e00-\u9fff]/);
+
+  // Chinese: GET + wrong-PIN POST
+  const zhGet = await worker.fetch(
+    new Request(authGetUrl, { headers: { "Accept-Language": "zh-CN,zh;q=0.9" } }),
+    BASE_ENV
+  );
+  const zhHtml = await zhGet.text();
+  assert.match(zhHtml, /<html lang="zh">/);
+  assert.match(zhHtml, /授权 Gemini 读写 secret-repo 仓库/);
+
+  const zhPost = await worker.fetch(
+    new Request("https://example.workers.dev/authorize", {
+      method: "POST",
+      headers: { "Accept-Language": "zh-CN,zh;q=0.9" },
+      body: enForm
+    }),
+    BASE_ENV
+  );
+  const zhPostHtml = await zhPost.text();
+  assert.equal(zhPost.status, 403);
+  assert.match(zhPostHtml, /审批口令错误，授权已拒绝。/);
+});

@@ -10,6 +10,8 @@
 
 不是官方功能。一个 Cloudflare Worker 同时充当 MCP 服务器和 OAuth 2.0 授权服务器，零依赖、免费托管。
 
+核心目的：把已经付费的 Gemini 网页版额度直接变成读仓库、改代码、提 PR 的生产力，零额外 API 费用。
+
 ```
 Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(你的 PAT)──▶ GitHub 私有仓库
 ```
@@ -56,6 +58,15 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 3. **权限最小** —— PAT 只给一个仓库，只给读 + 写文件 + 开 PR
 4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN（12–16 位字母+数字），输错 403
 5. **令牌短效** —— HMAC 签名，access 1 小时、refresh 30 天滑动窗口；可关闭注册口
+
+## 为什么不直接连 GitHub 官方 Remote MCP？
+
+| 维度 | GitHub 官方 Remote MCP (`api.githubcopilot.com/mcp/`) | 本仓库 (`gemini-mcp-github`) |
+|---|---|---|
+| **网页端 OAuth 连通性** | 不支持 OAuth 动态客户端注册（DCR），GitHub OAuth App 亦要求 `client_secret`，更适合支持静态 Bearer 头的 IDE/CLI | 内置标准 OAuth 2.0（DCR + 强制 PKCE + 公共客户端兼容），专为 Gemini 网页版开箱打通 |
+| **网页端额度杠杆** | 工具细粒度拆分（读文件/建分支/提交/开 PR 需多轮调用 + 较高 Schema 占用） | 单工具 `repo` 聚合：`batch_read` 一次 25 文件、`ship_pr` 一次原子多文件提交并开 PR，把多轮压成 1–2 轮 |
+| **放权安全底线** | 依赖仓库 Rulesets 与 `/readonly` 路径，偏多仓库通用生态 | 服务端硬锁单仓 + 禁写 `main`/`master`/默认分支与 `.github/workflows`，敢放心交由网页端改码 |
+| **适用场景** | VS Code / Cursor / Claude Code 等 IDE 场景，或需要 Issues / Actions / 多仓库管理 | 想零额外 API 成本榨干 Gemini 网页版订阅额度，安全读写单个私有仓库 |
 
 ## 说明
 
