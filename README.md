@@ -80,6 +80,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 - `*.workers.dev` 在国内常被 DNS 污染。**首次 OAuth 授权页要由你自己的浏览器打开**（输审批口令那一步），所以浏览器必须能访问这个域名 —— 把 `*.workers.dev` 加进代理规则，或按教程 §3.4 绑自定义域名。**授权完成后**，日常 MCP 请求由 Gemini 云端发起，不再走你本机网络。
 - 本仓库不含任何真实账号、令牌或域名。`worker.js` 是去标识化的模板，CI 会检查这一点。
+- **开源卫生自动把关**：`npm run hygiene`（CI 同款）拦截真实 `*.workers.dev` 子域、本机路径、个人邮箱、GitHub 令牌，以及 `.workbuddy*` / `.shots` / `*.log` / `*.local.md` 等本地开发产物被误提交；`.gitignore` 已默认排除。想拦住自己项目里的私有名词，把它们逐行写进本地 `.hygiene-deny.local`（已忽略、不上传），再跑一次 `npm run hooks` 装好 pre-commit 钩子即可。
 - 许可证：[MIT](LICENSE)。
 
 ## 已知限制

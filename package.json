@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "check": "node --input-type=module --check < worker.js",
-    "test": "node --test tests/worker.test.mjs"
+    "test": "node --test tests/worker.test.mjs",
+    "hygiene": "node scripts/hygiene.mjs",
+    "hooks": "git config core.hooksPath .githooks"
   },
   "cloudflare": {
     "bindings": {

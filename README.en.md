@@ -28,6 +28,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 | `SECURITY.md` | Threat model, security boundaries, and vulnerability reporting |
 | `00-完整教程.md` | Full beginner walkthrough in Chinese (with 6 self-tests & troubleshooting table) |
 | `02-AI指令.md` | Copy-paste setup runbook for AI assistants (Chinese) |
+| `scripts/hygiene.mjs` | Open-source hygiene gate (`npm run hygiene`): blocks real `*.workers.dev` hostnames, local machine paths, personal emails, tokens, and accidentally tracked local-dev artifacts |
 
 ## Quick Start
 
@@ -108,6 +109,11 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 - `error 13` or `Auth-required` after rotating secrets/redeploying: Gemini caches stale tokens — remove and recreate the custom app instead of editing worker code.
 - Missing Developer Mode entry: try `https://gemini.google.com/devmode?hl=en` first, and verify personal `@gmail.com` + 18+ + Gemini Apps Activity enabled.
 - Gemini Tasks mode failing to reach your Worker: enable *Settings → Task settings → Network access for remote computer*.
+
+## Local Development & Hygiene
+
+- `npm run hygiene` runs the same gate as CI. It also reads optional local-only deny terms from `.hygiene-deny.local` (gitignored) so your private project names never need to be published.
+- `npm run hooks` enables the bundled pre-commit hook (`.githooks/pre-commit`) once per clone; every commit is scanned before it is created.
 
 ## License
 
