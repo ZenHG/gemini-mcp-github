@@ -31,7 +31,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 **方式 A：一键部署（推荐开发者）**
 1. 点击顶部 **Deploy to Cloudflare** 按钮，按安装页提示填入 6 个加密项（`GITHUB_OWNER`、`GITHUB_REPO`、`GITHUB_TOKEN`、`MCP_AUTH_TOKEN`、`OAUTH_APPROVE_PIN`、`OAUTH_SIGNING_SECRET`）；`OAUTH_CLIENT_ID` 已默认预填为 `my-repo-gemini`
-2. 在 Gemini 开发者模式填入部署后的 Worker 地址（末尾带 `/`），勾选风险框并输入审批口令授权
+2. 在 Gemini 开发者模式（`https://gemini.google.com/devmode?hl=en`）→ **Choose an app** → **Connect to an MCP server**：填 Worker 地址（末尾带 `/`）、Client ID=`my-repo-gemini`、Client secret 留空 → 勾风险复选框 → Next → Connect → 输审批口令 → **Save your custom app**（App name 随意）→ Connect
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口
 
 > **方式 A 实测避坑（v2.3.1 已真机跑通）**

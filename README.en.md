@@ -39,10 +39,10 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 2. Click **Deploy to Cloudflare** at the top of this page and fill in the 6 prompted encrypted secrets (`GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
 
-3. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Change app** → **Create new**:
+3. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
    - **MCP Server URL**: `https://<your-worker>.workers.dev/` (trailing slash required)
    - **Client ID**: matches `OAUTH_CLIENT_ID` (leave Client Secret blank)
-   - Check the bottom risk-acceptance box, click **Next → Connect**, and enter your `OAUTH_APPROVE_PIN` on the consent page.
+   - Check the bottom risk-acceptance box, click **Next → Connect**, enter your `OAUTH_APPROVE_PIN` on the consent page, then confirm **Save your custom app** (App name → **Connect**).
 
 4. Once connected, add a plaintext variable `OAUTH_DISABLE_REGISTER=true` in Cloudflare to lock down `/register` (`POST /register` returns `403`).
 
