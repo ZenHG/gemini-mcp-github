@@ -49,6 +49,17 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 细节看 `00-完整教程.md`，别跳自测。
 
+## 界面预览（截图已涂黑脱敏）
+
+<table>
+<tr><td width="50%"><b>1. Cloudflare 一键部署：填写 6 个加密项</b><br>值均以圆点掩码显示；<code>OAUTH_CLIENT_ID</code> 默认 <code>my-repo-gemini</code><br><img src="docs/screenshots/01-deploy-form.jpg" alt="Cloudflare 一键部署密钥表单" width="100%"></td><td width="50%"><b>2. Worker → 设置 → 变量和密钥</b><br>6 个加密密钥 + 明文变量 <code>OAUTH_CLIENT_ID</code><br><img src="docs/screenshots/02-worker-vars.jpg" alt="Worker 变量和密钥" width="100%"></td></tr>
+<tr><td><b>3. Gemini 开发者模式：Connect to an MCP server</b><br>填 Worker 地址（末尾带 <code>/</code>）与 Client ID，Client secret 留空<br><img src="docs/screenshots/03-gemini-connect-form.jpg" alt="Connect to an MCP server 表单" width="100%"></td><td><b>4. Connect this MCP server：勾选底部风险确认</b><br>不勾选则 Connect 按钮保持禁用<br><img src="docs/screenshots/04-gemini-trust-checkbox.jpg" alt="Connect this MCP server 风险确认页" width="100%"></td></tr>
+<tr><td><b>5. 授权页：Owner Approval PIN</b><br>输入你在 Cloudflare 配置的审批口令 → Verify &amp; Authorize<br><img src="docs/screenshots/05-owner-approval-pin.jpg" alt="Owner Approval PIN 授权页" width="100%"></td><td><b>6. Save your custom app</b><br>确认应用名与可用工具 <code>repo</code> → Connect<br><img src="docs/screenshots/06-save-custom-app.jpg" alt="Save your custom app" width="100%"></td></tr>
+<tr><td><b>7. 连通成功</b><br>右侧 Authentication 显示 Connected / Account linked<br><img src="docs/screenshots/07-connected.jpg" alt="Connected 状态" width="100%"></td><td></td></tr>
+</table>
+
+> 截图中的账号、侧栏、Worker 名、仓库名、URL、邮箱等均已完全涂黑；公开仓库不保留任何真实标识。
+
 ## 前置条件
 
 - GitHub 账号（仓库私有）
