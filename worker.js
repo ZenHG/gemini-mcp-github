@@ -1161,7 +1161,7 @@ async function route(request, env) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "unified-github-mcp", version: "2.3.2" }
+        serverInfo: { name: "unified-github-mcp", version: "2.3.3" }
       }
     });
   }
