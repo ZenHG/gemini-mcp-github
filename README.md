@@ -65,7 +65,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - GitHub 账号（仓库私有）
 - Cloudflare 账号（免费，不需要信用卡）
 - **能正常访问并登录 `gemini.google.com`**，且账号有「开发者模式」入口
-- **个人 Gmail 账号 + 英文界面 + Gemini 活动记录已开启** —— 官方对自定义应用的硬条件。活动记录开关在 https://myactivity.google.com/product/gemini 页面顶部点「开启」；界面不是英文时，用 `https://gemini.google.com/devmode?hl=en` 直接打开即可，不必改账号设置
+- **个人 Gmail 账号 + 英文界面 + Gemini 活动记录已开启** —— 官方对自定义应用的硬条件。活动记录开关在 https://myactivity.google.com/product/gemini 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置
 - 用「任务（Tasks）」模式的，还要开 **设置 → 任务设置 → 远程计算机的网络访问权限**（远程计算机默认不联网）
 
 > 「开发者模式」不是全量开放，按账号灰度。个人号 + 英文界面 + 活动记录已开仍没有入口，就是没轮到你这个账号，只能等或换号。详见教程 §6.1 的五条排查。
