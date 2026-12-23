@@ -61,6 +61,17 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWNER` and `REPO` at lines 6–7 (or set `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the 5 variables above, and deploy.
 
+## Screenshots (Redacted)
+
+<table>
+<tr><td width="50%"><b>1. Cloudflare 1-Click Deploy: 6 encrypted fields</b><br>All values are masked as dots; <code>OAUTH_CLIENT_ID</code> defaults to <code>my-repo-gemini</code><br><img src="docs/screenshots/01-deploy-form.jpg" alt="Cloudflare deploy secrets form" width="100%"></td><td width="50%"><b>2. Worker → Settings → Variables and Secrets</b><br>6 encrypted secrets + plaintext <code>OAUTH_CLIENT_ID</code><br><img src="docs/screenshots/02-worker-vars.jpg" alt="Worker variables and secrets" width="100%"></td></tr>
+<tr><td><b>3. Gemini Developer Mode: Connect to an MCP server</b><br>Enter the Worker URL (with trailing slash) and Client ID; leave Client secret blank<br><img src="docs/screenshots/03-gemini-connect-form.jpg" alt="Connect to an MCP server form" width="100%"></td><td><b>4. Connect this MCP server: tick the risk checkbox</b><br>The Connect button stays disabled until checked<br><img src="docs/screenshots/04-gemini-trust-checkbox.jpg" alt="Connect this MCP server trust page" width="100%"></td></tr>
+<tr><td><b>5. Consent page: Owner Approval PIN</b><br>Enter the PIN configured in Cloudflare → Verify &amp; Authorize<br><img src="docs/screenshots/05-owner-approval-pin.jpg" alt="Owner Approval PIN page" width="100%"></td><td><b>6. Save your custom app</b><br>Confirm the app name and the <code>repo</code> tool → Connect<br><img src="docs/screenshots/06-save-custom-app.jpg" alt="Save your custom app" width="100%"></td></tr>
+<tr><td><b>7. Connected</b><br>The Authentication panel shows Connected / Account linked<br><img src="docs/screenshots/07-connected.jpg" alt="Connected state" width="100%"></td><td></td></tr>
+</table>
+
+> Account names, sidebars, Worker names, repo names, URLs and emails in these screenshots are fully blacked out; no real identifiers are kept in this public repo.
+
 ## Prerequisites
 
 - A GitHub account with a target repository

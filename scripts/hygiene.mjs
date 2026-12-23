@@ -13,9 +13,11 @@ const forbiddenPath = [
   /(^|\/)(密钥记录|MEMORY)(\.|$)/,
   /(^|\/)(\.env|\.dev\.vars)$/,
   /\.log$/i,
-  /\.local\.md$/i,
-  /\.(png|jpe?g|webp|mp4|mov)$/i
+  /\.local\.md$/i
 ];
+// Screenshots are allowed only in docs/screenshots/ (must be redacted before commit)
+const mediaPath = /\.(png|jpe?g|webp|gif|mp4|mov)$/i;
+const allowedMedia = /^docs\/screenshots\/[a-z0-9._-]+\.(png|jpe?g)$/i;
 
 // 2) Generic leak patterns (allowed placeholders are whitelisted)
 const workersHost = /(^|[^A-Za-z0-9_\-\u4e00-\u9fa5<])?([a-z0-9][a-z0-9-]*)\.workers\.dev/g;
@@ -35,6 +37,7 @@ const localDeny = existsSync(".hygiene-deny.local")
 const errors = [];
 for (const f of files) {
   if (forbiddenPath.some(re => re.test(f))) errors.push(`${f}: local/private artifact must not be tracked`);
+  if (mediaPath.test(f) && !allowedMedia.test(f)) errors.push(`${f}: media outside docs/screenshots/ must not be tracked`);
 }
 
 const isText = f => !/\.(png|jpe?g|webp|gif|ico|woff2?)$/i.test(f);
