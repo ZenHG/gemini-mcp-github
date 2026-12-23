@@ -17,3 +17,6 @@ Thumbs.db
 
 # Local tooling
 .workbuddy/
+
+# Local agent memory
+.workbuddy-ai/
