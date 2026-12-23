@@ -8,15 +8,20 @@
 密钥记录.txt
 
 # Build & tooling artifacts
-.wrangler/
 node_modules/
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 
-# Local tooling
+# Local tooling & dev artifacts
 .workbuddy/
-
-# Local agent memory
 .workbuddy-ai/
+.hygiene-deny.local
+.shots/
+.wrangler/
+dist/
+refs/
+nul
+*.log
+*.local.md

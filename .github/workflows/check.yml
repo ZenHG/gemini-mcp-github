@@ -42,13 +42,5 @@ jobs:
             || { echo "::error::REPO 声明次数不为 1"; exit 1; }
           echo "占位符检查通过"
 
-      - name: 开源卫生检查（禁止提交私人邮箱）
-        run: |
-          while IFS= read -r email; do
-            [ -z "$email" ] && continue
-            if echo "$email" | grep -Eqi '@(gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\.'; then
-              echo "::error::Commit exposes personal email ($email). Switch to GitHub noreply email."
-              exit 1
-            fi
-          done < <(git log --all --format='%ae%n%ce' | sort -u)
-          echo "Commit email hygiene passed"
+      - name: 开源卫生检查（去私有化 / 本地开发产物 / 私人邮箱）
+        run: node scripts/hygiene.mjs
