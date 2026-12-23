@@ -41,8 +41,10 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 3. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
    - **MCP Server URL**: `https://<your-worker>.workers.dev/` (trailing slash required)
-   - **Client ID**: matches `OAUTH_CLIENT_ID` (leave Client Secret blank)
-   - Check the bottom risk-acceptance box, click **Next → Connect**, enter your `OAUTH_APPROVE_PIN` on the consent page, then confirm **Save your custom app** (App name → **Connect**).
+   - **Client ID**: matches `OAUTH_CLIENT_ID` (leave Client Secret blank) → click **Next**
+   - On the **Connect this MCP server** page, tick the bottom risk-acceptance box, then click **Connect**
+   - (If a Google account linking page appears) scroll to the bottom → **Agree and continue** → enter your `OAUTH_APPROVE_PIN` on the consent page → **Verify & Authorize**
+   - Confirm **Save your custom app** (App name → **Connect**)
 
 4. Once connected, add a plaintext variable `OAUTH_DISABLE_REGISTER=true` in Cloudflare to lock down `/register` (`POST /register` returns `403`).
 
