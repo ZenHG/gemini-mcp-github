@@ -22,13 +22,17 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 | File | Description |
 | --- | --- |
-| `worker.js` | Single-file Cloudflare Worker (MCP Streamable HTTP + OAuth 2.0 PKCE + Approval PIN + Write Guardrails) |
+| `worker.js` | Single-file Cloudflare Worker (MCP Streamable HTTP + OAuth 2.0 PKCE + Approval PIN + Write Guardrails). Set top `OWNER` / `REPO` or `GITHUB_OWNER` / `GITHUB_REPO` env vars (env wins) |
 | `wrangler.jsonc` / `.dev.vars.example` | 1-click Cloudflare Workers deployment config & secret template |
 | `tests/worker.test.mjs` | Zero-dependency Node 20 security & OAuth unit test suite (`node --test`) |
-| `SECURITY.md` | Threat model, security boundaries, and vulnerability reporting |
+| `scripts/hygiene.mjs` | Open-source hygiene gate (`npm run hygiene`): blocks real `*.workers.dev` hostnames, local machine paths, personal emails, tokens, and accidentally tracked/staged local-dev artifacts |
+| `.githooks/pre-commit` / `.github/workflows/check.yml` | Local pre-commit hook & CI checks |
+| `README.en.md` / `README.md` | English / 简体中文 |
+| `SECURITY.md` / `LICENSE` | Threat model, vulnerability reporting & MIT license |
 | `00-完整教程.md` | Full beginner walkthrough in Chinese (with 6 self-tests & troubleshooting table) |
+| `01-口播稿.md` | Video narration script (Chinese) |
 | `02-AI指令.md` | Copy-paste setup runbook for AI assistants (Chinese) |
-| `scripts/hygiene.mjs` | Open-source hygiene gate (`npm run hygiene`): blocks real `*.workers.dev` hostnames, local machine paths, personal emails, tokens, and accidentally tracked local-dev artifacts |
+| `docs/screenshots/*.jpg` | 7 redacted UI screenshots |
 
 ## Quick Start
 
@@ -49,7 +53,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 4. Once connected, add a plaintext variable `OAUTH_DISABLE_REGISTER=true` in Cloudflare to lock down `/register` (`POST /register` returns `403`).
 
-> **Option A field notes (verified on v2.3.1)**
+> **Option A field notes (verified since v2.3.1; docs synced to v2.3.4)**
 > - The authorization chain is long by design: GitHub login → Authorize (Cloudflare Workers and Pages) → install the GitHub App (choose All repositories) → possibly a 6-digit GitHub Confirm access code. If the Authorize button appears unclickable, refresh or try another browser.
 > - After the GitHub App install you may land on a "select a repository / create a Worker" page—that means the redirect lost context. **Return to this page and click Deploy to Cloudflare again** to get back to the setup form.
 > - In the form: pick your Git account → tick "Create dedicated Git repository" → any project name (it becomes the new private repo name) → fill the 6 encrypted fields → Deploy. Cloudflare creates a new private repo and pushes the template; your existing repo is untouched.
@@ -76,12 +80,12 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 
 - A GitHub account with a target repository
 - A free Cloudflare account (no credit card required)
-- A **personal Gmail account** with **Gemini Developer Mode** access, English UI (`?hl=en` works without changing account settings), and **Gemini Apps Activity** enabled (`https://myactivity.google.com/product/gemini`)
+- A **personal Gmail account** with **Gemini Developer Mode** access and **Gemini Apps Activity** enabled (`https://myactivity.google.com/product/gemini`). An English UI is a **Gemini client/account troubleshooting tip**, not a Worker server-side or OAuth consent-page hard requirement; the Worker consent page independently switches `lang="zh"` / `lang="en"` via `Accept-Language` (`?hl=en` works without changing account settings)
 - If using **Gemini Tasks mode**, also enable *Settings → Task settings → Network access for remote computer*
 
 ## 5-Layer Defense-in-Depth Security Model
 
-1. **Single-Repo Lock**: Target `owner/repo` is pinned server-side; the Worker cannot reach any other repository.
+1. **Single-Repo Lock**: Target `owner/repo` defaults to the top-level `OWNER` / `REPO` constants and can be overridden by `GITHUB_OWNER` / `GITHUB_REPO` env vars (env wins); the Worker cannot reach any other repository.
 2. **Hard Write Guardrails**: Pushing to `master`, `main`, the repo's `default_branch`, `.git` (case-insensitive), or `.github/workflows` is rejected server-side; optional `FORBIDDEN_WRITE_PATHS` and `ALLOWED_BRANCH_PREFIXES` provide tighter scoping.
 3. **Least-Privilege PAT**: Fine-grained token scoped strictly to one repository.
 4. **Owner Approval PIN**: OAuth `/authorize` requires a high-entropy `OAUTH_APPROVE_PIN` (recommended 12–16 alphanumeric chars) verified via constant-time SHA-256 comparison (`403` on mismatch).
@@ -113,6 +117,11 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 - **One Worker per Repo**: Deploy a separate Worker for each repository.
 - **Stateless Auth Code**: Without KV storage, OAuth authorization codes are stateless signed tickets (2-minute TTL). See [SECURITY.md](SECURITY.md) for the full threat model.
 
+## Network & De-identification
+
+- `*.workers.dev` is frequently DNS-polluted in mainland China. **Open the first OAuth consent page in your own browser** (where you enter the approval PIN), so that browser needs access to the domain — add `*.workers.dev` to your proxy rules, or bind a custom domain as in tutorial §3.4. **After authorization**, day-to-day MCP requests originate from Gemini's cloud and no longer traverse your local network.
+- This repo contains no real accounts, tokens, or domains: `worker.js` is a de-identified template enforced by CI, and all UI screenshots are redacted.
+
 ## Common Gemini Web Gotchas
 
 - Hidden low-contrast risk checkbox at the bottom of the Gemini connection modal (Next/Connect stays grey until checked).
@@ -123,7 +132,8 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 
 ## Local Development & Hygiene
 
-- `npm run hygiene` runs the same gate as CI. It also reads optional local-only deny terms from `.hygiene-deny.local` (gitignored) so your private project names never need to be published.
+- `npm run check && npm test && npm run hygiene` matches CI. The hygiene gate blocks real `*.workers.dev` hostnames (case-insensitive), local machine paths (drive letters / `/Users` / `/root` / UNC), personal emails, tokens, and tracked or staged local artifacts (`.workbuddy*`, `.shots`, `.hygiene-deny.local`, `*.log`, `*.local.md`, `*.key|pem|pid`).
+- It also reads optional local-only deny terms from `.hygiene-deny.local` (gitignored, never stage it) so your private project names never need to be published.
 - `npm run hooks` enables the bundled pre-commit hook (`.githooks/pre-commit`) once per clone; every commit is scanned before it is created.
 
 ## License

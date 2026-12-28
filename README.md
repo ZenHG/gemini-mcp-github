@@ -22,10 +22,17 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 | 文件 | 用途 |
 |---|---|
+| `worker.js` | 单文件 Cloudflare Worker（MCP + OAuth 2.0 PKCE + 审批 PIN + 写守卫）。部署前改顶部 `OWNER` / `REPO`，或设 `GITHUB_OWNER` / `GITHUB_REPO` 环境变量（env 优先） |
+| `wrangler.jsonc` / `.dev.vars.example` | 一键部署配置与密钥模板 |
+| `tests/worker.test.mjs` | 零依赖 Node 单测与守卫验证（`node --test`） |
+| `scripts/hygiene.mjs` | 开源卫生门禁（`npm run hygiene`）：拦真实 `*.workers.dev`、本机路径、个人邮箱、令牌与本地私有产物 |
+| `.githooks/pre-commit` / `.github/workflows/check.yml` | 本地 pre-commit 钩子与 CI |
+| `README.md` / `README.en.md` | 简体中文 / English |
+| `SECURITY.md` / `LICENSE` | 安全政策与 MIT 许可 |
 | `00-完整教程.md` | 0 基础完整教程。从建 PAT 到连上 Gemini，含 6 项自测、出错对照表、交付清单 |
 | `01-口播稿.md` | 录视频用的口播稿，约 1500 字 / 5–6 分钟 |
 | `02-AI指令.md` | 整段复制给任意 AI 助手，让它替你搭完 |
-| `worker.js` | 配套代码。**部署前必须改顶部 `OWNER` / `REPO` 两个常量** |
+| `docs/screenshots/*.jpg` | 7 张已涂黑脱敏的界面预览 |
 
 ## 三步上手
 
@@ -34,7 +41,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 2. 在 Gemini 开发者模式（`https://gemini.google.com/devmode?hl=en`）→ **Choose an app** → **Connect to an MCP server**：填 Worker 地址（末尾带 `/`）、Client ID=`my-repo-gemini`、Client secret 留空 → **Next** → 在 **Connect this MCP server** 页勾风险复选框 → **Connect** →（若弹 Google 账号关联页）Agree and continue → 输审批口令 → **Verify & Authorize** → **Save your custom app**（App name 随意）→ **Connect**
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口
 
-> **方式 A 实测避坑（v2.3.1 已真机跑通）**
+> **方式 A 实测避坑（v2.3.1 起真机跑通，文档口径同步至 v2.3.4）**
 > - 授权链路长是正常的：GitHub 登录 → Authorize（Cloudflare Workers and Pages）→ 安装 GitHub App（仓库范围选 All repositories）→ 可能要求输入 GitHub 验证码（Confirm access，6 位）。Authorize 按钮若点不动，刷新或换个浏览器重试。
 > - 装完 GitHub App 后页面可能跳到「选择存储库 / 创建 Worker」——这是跳转丢了上下文，**回到本页再点一次 Deploy 按钮**即可回到安装表单。
 > - 表单操作：Git 帐户选你自己 → 勾选「创建专用 Git 存储库」→ 项目名随意（会成为新建私有仓库名）→ 填 6 个加密项 → 部署。Cloudflare 会自动新建私有仓库并推送模板，**不会**动你原来的仓库。
@@ -65,15 +72,15 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - GitHub 账号（仓库私有）
 - Cloudflare 账号（免费，不需要信用卡）
 - **能正常访问并登录 `gemini.google.com`**，且账号有「开发者模式」入口
-- **个人 Gmail 账号 + 英文界面 + Gemini 活动记录已开启** —— 官方对自定义应用的硬条件。活动记录开关在 https://myactivity.google.com/product/gemini 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置
+- **个人 Gmail 账号 + Gemini 活动记录已开启**；英文界面属 **Gemini 客户端/账号排查建议**（非 Worker 服务端或 OAuth 授权页的硬条件）。活动记录开关在 https://myactivity.google.com/product/gemini 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置。Worker 授权页按 `Accept-Language` 独立切换 `lang="zh"` / `lang="en"`
 - 用「任务（Tasks）」模式的，还要开 **设置 → 任务设置 → 远程计算机的网络访问权限**（远程计算机默认不联网）
 
 > 「开发者模式」不是全量开放，按账号灰度。个人号 + 英文界面 + 活动记录已开仍没有入口，就是没轮到你这个账号，只能等或换号。详见教程 §6.1 的五条排查。
 
 ## 安全模型（五层，不靠 AI 自觉）
 
-1. **仓库锁死** —— 仓库名写死在代码里，这个地址只能碰这一个仓库
-2. **分支锁死** —— `master` / `main` 在服务端被拒，只能推新分支 + 开 PR；`.github/workflows/` 另行物理拦截，AI 改不了你的 CI 流水线
+1. **仓库锁死** —— 默认绑定单个目标仓库（顶部 `OWNER` / `REPO`，可由 `GITHUB_OWNER` / `GITHUB_REPO` 环境变量覆盖，env 优先），这个地址只能碰这一个仓库
+2. **分支锁死** —— `master` / `main` 静态拒绝，且实时比对仓库 `default_branch` 禁推；只能推非保护分支 + 开 PR；`.github/workflows/` 另行物理拦截，AI 改不了你的 CI 流水线
 3. **权限最小** —— PAT 只给一个仓库，只给读 + 写文件 + 开 PR
 4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN（12–16 位字母+数字），输错 403
 5. **令牌短效** —— HMAC 签名，access 1 小时、refresh 30 天滑动窗口；可关闭注册口
@@ -87,12 +94,20 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 | **放权安全底线** | 依赖仓库 Rulesets 与 `/readonly` 路径，偏多仓库通用生态 | 服务端硬锁单仓 + 禁写 `main`/`master`/默认分支与 `.github/workflows`，敢放心交由网页端改码 |
 | **适用场景** | VS Code / Cursor / Claude Code 等 IDE 场景，或需要 Issues / Actions / 多仓库管理 | 想零额外 API 成本榨干 Gemini 网页版订阅额度，安全读写单个私有仓库 |
 
+## 可用 MCP 操作（`repo`）
+
+| `op` | 能力 |
+|---|---|
+| `list` | 列目录条目或递归文件树（`recursive: true`） |
+| `batch_read` | 一次读 1–25 个 UTF-8 文本文件，可带行号范围；单文件上限 512 KiB，二进制直接跳过 |
+| `commits` | 看最近提交；给 `sha` 可看单次改动 |
+| `ship_pr` | 原子建/更新非保护分支，一次提交推/删多个文件，自动开或更新 PR |
+
 ## 说明
 
 - `*.workers.dev` 在国内常被 DNS 污染。**首次 OAuth 授权页要由你自己的浏览器打开**（输审批口令那一步），所以浏览器必须能访问这个域名 —— 把 `*.workers.dev` 加进代理规则，或按教程 §3.4 绑自定义域名。**授权完成后**，日常 MCP 请求由 Gemini 云端发起，不再走你本机网络。
-- 本仓库不含任何真实账号、令牌或域名。`worker.js` 是去标识化的模板，CI 会检查这一点。
-- **开源卫生自动把关**：`npm run hygiene`（CI 同款）拦截真实 `*.workers.dev` 子域、本机路径、个人邮箱、GitHub 令牌，以及 `.workbuddy*` / `.shots` / `*.log` / `*.local.md` 等本地开发产物被误提交；`.gitignore` 已默认排除。想拦住自己项目里的私有名词，把它们逐行写进本地 `.hygiene-deny.local`（已忽略、不上传），再跑一次 `npm run hooks` 装好 pre-commit 钩子即可。
-- 许可证：[MIT](LICENSE)。
+- 本仓库不含任何真实账号、令牌或域名。`worker.js` 是去标识化的模板，CI 会检查这一点；界面截图均已涂黑脱敏。
+- **开源卫生自动把关**：`npm run hygiene`（CI 同款）拦截真实 `*.workers.dev` 子域（大小写不敏感）、本机路径（盘符 / `/Users` / `/root` / UNC）、个人邮箱、GitHub 令牌，以及 `.workbuddy*` / `.shots` / `.hygiene-deny.local` / `*.log` / `*.local.md` / `*.key|pem|pid` 被误提交或暂存；`.gitignore` 已默认排除。想拦住自己项目里的私有名词，把它们逐行写进本地 `.hygiene-deny.local`（已忽略、不上传、禁止暂存），再跑一次 `npm run hooks` 装好 pre-commit 钩子即可。
 
 ## 已知限制
 
@@ -103,3 +118,20 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - **只处理 UTF-8 纯文本**：读文件单条上限 512 KiB，二进制（图片 / 音频 / 压缩包）直接跳过；写文件也只接受文本，**不能推送图片等二进制素材**
 - 一个 Worker 锁一个仓库；要用第二个仓库需再建一个
 - 授权码在 2 分钟有效期内理论可重复兑换（无 KV，`code` 是无状态签名票据）。个人自托管 + PKCE + PIN 前提下可接受，见教程 §9
+
+## 常见坑
+
+- Gemini 连接弹窗底部的低对比度风险复选框不勾，Next / Connect 会一直灰着
+- 浏览器自动填充会覆盖 Client ID / Client Secret（先 `Ctrl+A` 清空）
+- 轮换密钥或重新部署后出现 `error 13` / `Auth-required`：Gemini 缓存了旧令牌，删掉自定义应用重建，别改 worker 代码
+- 找不到开发者模式入口：先试 `https://gemini.google.com/devmode?hl=en`，再核对个人 `@gmail.com` + 18+ + Gemini 活动记录已开启
+- 任务（Tasks）模式连不上 Worker：开启 *设置 → 任务设置 → 远程计算机的网络访问权限*
+
+## 本地开发与开源卫生
+
+- `npm run check && npm test && npm run hygiene` 与 CI 同款；`npm run hygiene` 还会读取本地 `.hygiene-deny.local` 中的私有名词（已忽略、禁止暂存）
+- `npm run hooks` 一次性启用 `.githooks/pre-commit`，每次提交前自动扫描
+
+## 许可证
+
+[MIT](LICENSE)

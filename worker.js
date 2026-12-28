@@ -1,5 +1,7 @@
-// worker.js —— 单工具聚合 GitHub MCP 模板（1 次授权 · 锁死单仓库 · 物理禁写 master/main）
-// ⚠️ 部署前请修改下面 OWNER / REPO 两个常量，或在 Cloudflare 环境变量中设置 GITHUB_OWNER / GITHUB_REPO。
+// SPDX-License-Identifier: MIT
+// worker.js —— 单工具聚合 GitHub MCP 模板（1 次授权 · 锁死单仓库 · 物理禁写 master/main/默认分支）
+// ⚠️ 部署前请修改下面 OWNER / REPO 两个常量，或在 Cloudflare 环境变量中设置 GITHUB_OWNER / GITHUB_REPO（env 优先）。
+// PROTECTED_BRANCHES 是静态第一层；opShipPr 还会实时读取 default_branch 做第二层禁推，二者互补。
 // 鉴权：MCP 端点支持直连 Bearer（MCP_AUTH_TOKEN）或 OAuth 2.0 签发的短效签名 access_token；
 // OAuth 2.0（授权码 + 强制 PKCE S256 + 主人审批口令 OAUTH_APPROVE_PIN + redirect_uri 白名单），供 Gemini 网页版连接。
 

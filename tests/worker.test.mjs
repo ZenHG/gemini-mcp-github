@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// T4 及下方新增守卫用 mock 环境运行，不依赖真实 PAT；真机只读 PAT 跳过 T4 的口径见 00-完整教程.md §6.4。
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker.js";
@@ -114,6 +116,51 @@ test("T4: ship_pr blocks master, MAIN, and non-standard default branch", async (
     const json = await res.json();
     assert.equal(json.result.isError, true);
     assert.match(json.result.content[0].text, /pushing to default branch "trunk" is forbidden/);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("T4b: trunk default branch blocks trunk/main/master and allows feature branches", async () => {
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/repos/acme/secret-repo")) {
+      return new Response(JSON.stringify({ default_branch: "trunk" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: "mock github endpoint" }), { status: 404 });
+  };
+  try {
+    for (const branch of ["trunk", "main", "master"]) {
+      const res = await worker.fetch(
+        mcpReq({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: {
+            name: "repo",
+            arguments: { op: "ship_pr", branch, message: "test", files: [{ path: "a.txt", content: "1" }] }
+          }
+        }),
+        BASE_ENV
+      );
+      const json = await res.json();
+      assert.equal(json.result.isError, true, `branch "${branch}" must be blocked`);
+      assert.match(json.result.content[0].text, /Write blocked by Worker guardrail/);
+    }
+    const res = await worker.fetch(
+      mcpReq({
+        jsonrpc: "2.0",
+        id: 6,
+        method: "tools/call",
+        params: {
+          name: "repo",
+          arguments: { op: "ship_pr", branch: "feat/x", message: "test", files: [{ path: "a.txt", content: "1" }] }
+        }
+      }),
+      BASE_ENV
+    );
+    const json = await res.json();
+    assert.doesNotMatch(json.result.content[0].text, /Write blocked by Worker guardrail/);
   } finally {
     globalThis.fetch = origFetch;
   }

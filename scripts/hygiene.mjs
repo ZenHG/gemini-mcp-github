@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // Open-source hygiene gate: run in CI and pre-commit. Usage: node scripts/hygiene.mjs
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
@@ -5,25 +6,32 @@ import { readFileSync, existsSync } from "node:fs";
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 process.chdir(root);
 
-const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+const gitList = (args) => execFileSync("git", args, { encoding: "utf8" }).split("\0").filter(Boolean);
+const files = [...new Set([
+  ...gitList(["ls-files", "-z"]),
+  ...gitList(["diff", "--cached", "--name-only", "-z"]),
+  ...gitList(["ls-files", "--others", "--exclude-standard", "-z"])
+])];
+const staged = new Set(gitList(["diff", "--cached", "--name-only", "-z"]));
 
-// 1) Local-dev artifacts / private docs must never be tracked
+// 1) Local-dev artifacts / private docs must never be tracked or staged
 const forbiddenPath = [
   /(^|\/)(\.workbuddy-ai|\.workbuddy|\.shots|\.wrangler|node_modules|dist|refs|memory)(\/|$)/,
   /(^|\/)(密钥记录|MEMORY)(\.|$)/,
-  /(^|\/)(\.env|\.dev\.vars)$/,
+  /(^|\/)(\.env|\.dev\.vars|\.hygiene-deny\.local|byok\.json)$/,
   /\.log$/i,
-  /\.local\.md$/i
+  /\.local\.md$/i,
+  /\.(key|pem|pid)$/i
 ];
 // Screenshots are allowed only in docs/screenshots/ (must be redacted before commit)
 const mediaPath = /\.(png|jpe?g|webp|gif|mp4|mov)$/i;
 const allowedMedia = /^docs\/screenshots\/[a-z0-9._-]+\.(png|jpe?g)$/i;
 
 // 2) Generic leak patterns (allowed placeholders are whitelisted)
-const workersHost = /(^|[^A-Za-z0-9_\-\u4e00-\u9fa5<])?([a-z0-9][a-z0-9-]*)\.workers\.dev/g;
+const workersHost = /(^|[^A-Za-z0-9_\-\u4e00-\u9fa5<])?([a-z0-9][a-z0-9-]*)\.workers\.dev/gi;
 const rules = [
   { name: "personal email", re: /[A-Za-z0-9._%+-]+@(?:gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\.[A-Za-z.]+/i },
-  { name: "local machine path", re: /[A-Za-z]:\\Users\\|\/Users\/[A-Za-z0-9._-]+\/|\/home\/[A-Za-z0-9._-]+\// },
+  { name: "local machine path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home|root)\/[A-Za-z0-9._-]+|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+/ },
   { name: "GitHub token", re: /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/ },
   { name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ }
 ];
@@ -36,18 +44,22 @@ const localDeny = existsSync(".hygiene-deny.local")
 
 const errors = [];
 for (const f of files) {
-  if (forbiddenPath.some(re => re.test(f))) errors.push(`${f}: local/private artifact must not be tracked`);
+  if (forbiddenPath.some(re => re.test(f))) errors.push(`${f}: local/private artifact must not be tracked or staged`);
   if (mediaPath.test(f) && !allowedMedia.test(f)) errors.push(`${f}: media outside docs/screenshots/ must not be tracked`);
 }
+if (staged.has(".hygiene-deny.local")) errors.push(".hygiene-deny.local: private deny list must never be staged");
 
 const isText = f => !/\.(png|jpe?g|webp|gif|ico|woff2?)$/i.test(f);
 for (const f of files.filter(isText)) {
   const lines = readFileSync(f, "utf8").split(/\r?\n/);
   lines.forEach((line, i) => {
     const at = `${f}:${i + 1}`;
-    for (const r of rules) if (r.re.test(line)) errors.push(`${at}: ${r.name}`);
+    for (const r of rules) {
+      if (f === "scripts/hygiene.mjs" && r.name === "local machine path") continue;
+      if (r.re.test(line)) errors.push(`${at}: ${r.name}`);
+    }
     for (const m of line.matchAll(workersHost)) {
-      if (!allowedWorkersSub.has(m[2])) errors.push(`${at}: real workers.dev hostname (${m[2][0]}***)`);
+      if (!allowedWorkersSub.has(m[2].toLowerCase())) errors.push(`${at}: real workers.dev hostname (${m[2][0]}***)`);
     }
     for (const term of localDeny) {
       if (line.toLowerCase().includes(term.toLowerCase())) errors.push(`${at}: private identifier (${term[0]}***)`);
@@ -57,7 +69,7 @@ for (const f of files.filter(isText)) {
 
 // 4) .gitignore must keep local dev dirs out
 const ignore = readFileSync(".gitignore", "utf8");
-for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local"]) {
+for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md"]) {
   if (!ignore.includes(need)) errors.push(`.gitignore: missing "${need}"`);
 }
 

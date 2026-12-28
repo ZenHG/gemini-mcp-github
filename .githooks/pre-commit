@@ -1,3 +1,4 @@
 #!/bin/sh
+# SPDX-License-Identifier: MIT
 # Enable once per clone: git config core.hooksPath .githooks
 node scripts/hygiene.mjs || exit 1
