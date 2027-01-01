@@ -44,7 +44,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 > **方式 A 实测避坑（v2.3.1 起真机跑通，文档口径同步至 v2.3.4）**
 > - 授权链路长是正常的：GitHub 登录 → Authorize（Cloudflare Workers and Pages）→ 安装 GitHub App（仓库范围选 All repositories）→ 可能要求输入 GitHub 验证码（Confirm access，6 位）。Authorize 按钮若点不动，刷新或换个浏览器重试。
 > - 装完 GitHub App 后页面可能跳到「选择存储库 / 创建 Worker」——这是跳转丢了上下文，**回到本页再点一次 Deploy 按钮**即可回到安装表单。
-> - 表单操作：Git 帐户选你自己 → 勾选「创建专用 Git 存储库」→ 项目名随意（会成为新建私有仓库名）→ 填 6 个加密项 → 部署。Cloudflare 会自动新建私有仓库并推送模板，**不会**动你原来的仓库。
+> - 表单操作：Git 账户选你自己 → 勾选「创建专用 Git 存储库」→ 项目名随意（会成为新建私有仓库名）→ 填 6 个加密项 → 部署。Cloudflare 会自动新建私有仓库并推送模板，**不会**动你原来的仓库。
 > - 部署记录里若出现一条机器人构建 `Uploading template.` 失败，别慌：通常紧接着的空提交构建会成功，以最新一条「就绪」为准；仍失败就点「重试构建」。
 > - 部署后到 Worker → 设置 → 变量和密钥核对：应有 6 个加密密钥 + 明文变量 `OAUTH_CLIENT_ID=my-repo-gemini`。
 > - 后续在面板手动加的变量（如 `OAUTH_DISABLE_REGISTER=true`）会立刻触发一次部署；`wrangler.jsonc` 里的 `keep_vars: true` 保证之后 git push 触发的自动构建也不会把它覆盖。
@@ -72,7 +72,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - GitHub 账号（仓库私有）
 - Cloudflare 账号（免费，不需要信用卡）
 - **能正常访问并登录 `gemini.google.com`**，且账号有「开发者模式」入口
-- **个人 Gmail 账号 + Gemini 活动记录已开启**；英文界面属 **Gemini 客户端/账号排查建议**（非 Worker 服务端或 OAuth 授权页的硬条件）。活动记录开关在 https://myactivity.google.com/product/gemini 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置。Worker 授权页按 `Accept-Language` 独立切换 `lang="zh"` / `lang="en"`
+- **个人 Gmail 账号 + Gemini 活动记录已开启**；英文界面属 **Gemini 客户端/账号排查建议**（非 Worker 服务端或 OAuth 授权页的硬条件）。活动记录开关在 [https://myactivity.google.com/product/gemini](https://myactivity.google.com/product/gemini) 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置。Worker 授权页按 `Accept-Language` 独立切换 `lang="zh"` / `lang="en"`
 - 用「任务（Tasks）」模式的，还要开 **设置 → 任务设置 → 远程计算机的网络访问权限**（远程计算机默认不联网）
 
 > 「开发者模式」不是全量开放，按账号灰度。个人号 + 英文界面 + 活动记录已开仍没有入口，就是没轮到你这个账号，只能等或换号。详见教程 §6.1 的五条排查。
