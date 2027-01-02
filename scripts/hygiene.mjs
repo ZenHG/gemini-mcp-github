@@ -18,7 +18,7 @@ const staged = new Set(gitList(["diff", "--cached", "--name-only", "-z"]));
 const forbiddenPath = [
   /(^|\/)(\.workbuddy-ai|\.workbuddy|\.shots|\.wrangler|node_modules|dist|refs|memory)(\/|$)/,
   /(^|\/)(密钥记录|MEMORY)(\.|$)/,
-  /(^|\/)(\.env|\.dev\.vars|\.hygiene-deny\.local|byok\.json)$/,
+  /(^|\/)(\.env|\.dev\.vars|\.hygiene-deny\.local|byok\.json|wrangler\.local\.jsonc)$/,
   /\.log$/i,
   /\.local\.md$/i,
   /\.(key|pem|pid)$/i
@@ -69,7 +69,7 @@ for (const f of files.filter(isText)) {
 
 // 4) .gitignore must keep local dev dirs out
 const ignore = readFileSync(".gitignore", "utf8");
-for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md"]) {
+for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", "wrangler.local.jsonc", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md"]) {
   if (!ignore.includes(need)) errors.push(`.gitignore: missing "${need}"`);
 }
 

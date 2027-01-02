@@ -22,8 +22,10 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 | File | Description |
 | --- | --- |
-| `worker.js` | Single-file Cloudflare Worker (MCP Streamable HTTP + OAuth 2.0 PKCE + Approval PIN + Write Guardrails). Set top `OWNER` / `REPO` or `GITHUB_OWNER` / `GITHUB_REPO` env vars (env wins) |
-| `wrangler.jsonc` / `.dev.vars.example` | 1-click Cloudflare Workers deployment config & secret template |
+| `worker.js` | Single-file Cloudflare Worker (MCP Streamable HTTP + OAuth 2.0 PKCE + Approval PIN + Write Guardrails + single-Worker multi-repo whitelist routing). Set top `OWNER` / `REPO`, or `ALLOWED_REPOS` / `DEFAULT_REPO` (falls back to `GITHUB_OWNER` / `GITHUB_REPO` when unset; env wins) |
+| `wrangler.jsonc` / `.dev.vars.example` | 1-click Cloudflare Workers deployment config & secret template (personal settings go into gitignored `wrangler.local.jsonc`) |
+| `scripts/deploy-oneclick.mjs` | Terminal one-click deploy (`npm run deploy:oneclick`): device login, atomic secrets upload, `/health` smoke check |
+| `scripts/manage-repos.mjs` | Whitelist hot-update CLI (`npm run repo:add` / `repo:remove` / `repo:list`); edits only `wrangler.local.jsonc`, never touches secrets |
 | `tests/worker.test.mjs` | Zero-dependency Node 20 security & OAuth unit test suite (`node --test`) |
 | `scripts/hygiene.mjs` | Open-source hygiene gate (`npm run hygiene`): blocks real `*.workers.dev` hostnames, local machine paths, personal emails, tokens, and accidentally tracked/staged local-dev artifacts |
 | `.githooks/pre-commit` / `.github/workflows/check.yml` | Local pre-commit hook & CI checks |
@@ -36,34 +38,59 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 ## Quick Start
 
-### Option A: 1-Click Deploy (Cloudflare Workers)
+### Option A: Terminal One-Click Deploy — `npm run deploy:oneclick` (Recommended, no browser automation)
 
-1. Create a **Fine-Grained GitHub PAT** scoped to **one repository only**:
-   - Read-only: `Contents: Read-only`
-   - Read & PR write: `Contents: Read and write` + `Pull requests: Read and write`
+1. With Node 20+ installed, run from the repo root:
+   ```bash
+   npm install
+   npm run deploy:oneclick -- --name my-mcp --repos "acme/repo-a,acme/repo-b" --default-repo acme/repo-a
+   ```
+   - Runs `wrangler whoami`; if not logged in and no `CLOUDFLARE_API_TOKEN`, starts `wrangler login --device` (one device-code confirmation)
+   - Prompts hidden input for `GITHUB_TOKEN` and `OAUTH_APPROVE_PIN`; auto-generates `MCP_AUTH_TOKEN` / `OAUTH_SIGNING_SECRET` when omitted
+   - Writes personal parameters to the gitignored `wrangler.local.jsonc` (never pollutes the repo), then runs `wrangler deploy --config wrangler.local.jsonc --secrets-file <0600 tmp json>` to create/update the Worker and upload all secrets atomically; the temp file is overwritten and deleted in `finally`
+   - Runs a `/health` smoke check and prints a ready-to-paste Gemini MCP endpoint
+   - Non-interactive: `--non-interactive` with env vars `GITHUB_TOKEN`, `OAUTH_APPROVE_PIN`, `ALLOWED_REPOS`, etc.
+   - If `gh` CLI is installed and logged in, each whitelisted repo is checked for accessibility
 
-2. Click **Deploy to Cloudflare** at the top of this page and fill in the 6 prompted encrypted secrets (`GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
-
-3. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
+2. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
    - **MCP Server URL**: `https://<your-worker>.workers.dev/` (trailing slash required)
-   - **Client ID**: matches `OAUTH_CLIENT_ID` (leave Client Secret blank) → click **Next**
+   - **Client ID**: matches `OAUTH_CLIENT_ID` (default `my-repo-gemini`; leave Client Secret blank) → click **Next**
    - On the **Connect this MCP server** page, tick the bottom risk-acceptance box, then click **Connect**
    - (If a Google account linking page appears) scroll to the bottom → **Agree and continue** → enter your `OAUTH_APPROVE_PIN` on the consent page → **Verify & Authorize**
    - Confirm **Save your custom app** (App name → **Connect**)
 
-4. Once connected, add a plaintext variable `OAUTH_DISABLE_REGISTER=true` in Cloudflare to lock down `/register` (`POST /register` returns `403`).
+3. Once connected, add `OAUTH_DISABLE_REGISTER=true` (in `wrangler.local.jsonc` `vars` then redeploy, or via the dashboard; `keep_vars: true` preserves it across deploys) to lock down `/register` (`POST /register` returns `403`).
 
-> **Option A field notes (verified since v2.3.1; docs synced to v2.3.4)**
+### Option B: Official Web Deploy Button (`https://deploy.workers.cloudflare.com/`)
+
+1. Click **Deploy to Cloudflare** at the top of this page and fill the encrypted secrets (`GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`; for single-repo also `GITHUB_OWNER` + `GITHUB_REPO`, or use `ALLOWED_REPOS` + `DEFAULT_REPO` for multi-repo). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
+2. Complete Gemini connection as in Option A steps 2–3.
+
+> **Option B field notes (verified since v2.3.1; docs synced to v2.3.4 — the legacy browser-automation walkthrough is now a fallback/historical option)**
 > - The authorization chain is long by design: GitHub login → Authorize (Cloudflare Workers and Pages) → install the GitHub App (choose All repositories) → possibly a 6-digit GitHub Confirm access code. If the Authorize button appears unclickable, refresh or try another browser.
 > - After the GitHub App install you may land on a "select a repository / create a Worker" page—that means the redirect lost context. **Return to this page and click Deploy to Cloudflare again** to get back to the setup form.
-> - In the form: pick your Git account → tick "Create dedicated Git repository" → any project name (it becomes the new private repo name) → fill the 6 encrypted fields → Deploy. Cloudflare creates a new private repo and pushes the template; your existing repo is untouched.
+> - In the form: pick your Git account → tick "Create dedicated Git repository" → any project name (it becomes the new private repo name) → fill the encrypted fields → Deploy. Cloudflare creates a new private repo and pushes the template; your existing repo is untouched.
 > - If the build log shows a failed bot build `Uploading template.`, don't panic: the follow-up empty-commit build usually succeeds—go by the latest `Ready` build; otherwise click Retry build.
-> - After deploy, check Worker → Settings → Variables and Secrets: 6 encrypted secrets + plaintext variable `OAUTH_CLIENT_ID=my-repo-gemini`.
+> - After deploy, check Worker → Settings → Variables and Secrets: encrypted secrets + plaintext `OAUTH_CLIENT_ID=my-repo-gemini` (plus `ALLOWED_REPOS`, `DEFAULT_REPO` for multi-repo).
 > - Variables added manually in the dashboard (e.g. `OAUTH_DISABLE_REGISTER=true`) trigger an immediate deploy, and `keep_vars: true` in `wrangler.jsonc` keeps them from being wiped by later auto builds on git push.
 
-### Option B: Zero-Git Single-File Paste
+### Option C: Zero-Git Single-File Paste (fallback)
 
-Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWNER` and `REPO` at lines 6–7 (or set `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the 5 variables above, and deploy.
+Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWNER` and `REPO` at lines 6–7 (or set `ALLOWED_REPOS` / `DEFAULT_REPO` / `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the variables above, and deploy.
+
+### Single Worker, Multi-Repo Whitelist
+
+- `ALLOWED_REPOS`: comma-separated whitelist, e.g. `"acme/repo-a,acme/repo-b"`. If unset, the Worker falls back to the legacy `GITHUB_OWNER` + `GITHUB_REPO` single-repo config (zero-change upgrade).
+- `DEFAULT_REPO`: target when `repo` is omitted (must be in the whitelist); defaults to the first whitelist entry.
+- Calls may pass `repo: "acme/repo-a"` or a unique short name like `repo: "repo-a"`. Out-of-whitelist repos, path traversal (`../`), `?`, `#`, and URL-encoded input are rejected with the allowed list and never hit the GitHub API.
+- Call `op: "repos"` in a new session to get `{ default_repo, allowed_repos }`.
+- Personal whitelist and Worker name live only in the gitignored `wrangler.local.jsonc`, never in tracked files.
+- Hot-update the whitelist without touching existing secrets:
+  ```bash
+  npm run repo:add -- acme/repo-c        # add --deploy to deploy immediately; interactive mode deploys on Enter within 3s
+  npm run repo:remove -- acme/repo-a
+  npm run repo:list
+  ```
 
 ## Screenshots (Redacted)
 
@@ -85,9 +112,9 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 
 ## 5-Layer Defense-in-Depth Security Model
 
-1. **Single-Repo Lock**: Target `owner/repo` defaults to the top-level `OWNER` / `REPO` constants and can be overridden by `GITHUB_OWNER` / `GITHUB_REPO` env vars (env wins); the Worker cannot reach any other repository.
+1. **Repo Whitelist Lock**: Only repos in `ALLOWED_REPOS` are reachable; out-of-whitelist and traversal requests are rejected before any GitHub API call (falls back to the legacy single-repo config — top-level `OWNER` / `REPO` overridden by `GITHUB_OWNER` / `GITHUB_REPO` env vars, env wins — when unset).
 2. **Hard Write Guardrails**: Pushing to `master`, `main`, the repo's `default_branch`, `.git` (case-insensitive), or `.github/workflows` is rejected server-side; optional `FORBIDDEN_WRITE_PATHS` and `ALLOWED_BRANCH_PREFIXES` provide tighter scoping.
-3. **Least-Privilege PAT**: Fine-grained token scoped strictly to one repository.
+3. **Least-Privilege PAT**: Fine-grained token scoped strictly to your whitelisted repositories.
 4. **Owner Approval PIN**: OAuth `/authorize` requires a high-entropy `OAUTH_APPROVE_PIN` (recommended 12–16 alphanumeric chars) verified via constant-time SHA-256 comparison (`403` on mismatch).
 5. **Short-Lived Signed Tokens**: HMAC-SHA256 stateless tokens (1-hour access token, 30-day sliding refresh window), mandatory PKCE S256, redirect URI host allowlist, and post-setup `/register` kill switch.
 
@@ -97,7 +124,7 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 |---|---|---|
 | **Web OAuth connectivity** | No OAuth Dynamic Client Registration (DCR); GitHub OAuth Apps require a `client_secret`, which suits IDE/CLI clients with static Bearer headers | Built-in standard OAuth 2.0 (DCR + mandatory PKCE + public-client compatible), ready out of the box for Gemini Web |
 | **Web quota leverage** | Fine-grained tools (reading, branching, committing, and opening a PR take multiple rounds with larger schema overhead) | Single aggregated `repo` tool: `batch_read` reads 25 files per call, `ship_pr` commits multiple files atomically and opens a PR—collapsing many rounds into 1–2 |
-| **Safety floor when delegating** | Relies on repository Rulesets and the `/readonly` path; designed as a general multi-repo ecosystem | Server-side single-repo lock + writes blocked to `main` / `master` / default branch and `.github/workflows`, safe enough to let the web client edit code |
+| **Safety floor when delegating** | Relies on repository Rulesets and the `/readonly` path; designed as a general multi-repo ecosystem | Server-side repo whitelist lock + writes blocked to `main` / `master` / default branch and `.github/workflows`, safe enough to let the web client edit code |
 | **Best fit** | IDE workflows (VS Code / Cursor / Claude Code) or managing Issues / Actions / multiple repos | Squeezing maximum value from a Gemini Web subscription at zero extra API cost while safely reading/PR-ing one private repo |
 
 ## Available MCP Tool Operations (`repo`)
@@ -108,13 +135,16 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 | `batch_read` | Read 1–25 UTF-8 text files with optional line ranges (streams with a 512 KiB per-file cap; skips binary files) |
 | `commits` | List recent commits or inspect a single commit diff by `sha` |
 | `ship_pr` | Atomically create/update a non-protected branch, write/delete files in 1 commit, and open/update a Pull Request |
+| `repos` | Read-only: return `{ default_repo, allowed_repos }` |
+
+All ops accept an optional `repo` (whitelist `owner/repo` or unique short name) and annotate responses with the routed `owner/repo`.
 
 ## Known Limitations
 
 - **Client Compatibility**: Standard MCP Streamable HTTP + OAuth 2.0 (PKCE S256) + direct static `Bearer` (`MCP_AUTH_TOKEN`). The OAuth flow has been verified end-to-end on **Gemini Web**; other clients supporting custom headers can connect via static Bearer.
 - **GitHub Only**: GitLab / Gitea are not supported.
 - **UTF-8 Plain Text Only**: `batch_read` enforces a 512 KiB streaming cap per file and skips binaries; `ship_pr` writes text only.
-- **One Worker per Repo**: Deploy a separate Worker for each repository.
+- **Whitelist Scope**: One Worker serves multiple repos via `ALLOWED_REPOS`; repos outside the whitelist are always rejected.
 - **Stateless Auth Code**: Without KV storage, OAuth authorization codes are stateless signed tickets (2-minute TTL). See [SECURITY.md](SECURITY.md) for the full threat model.
 
 ## Network & De-identification
@@ -132,7 +162,7 @@ Prefer not to link your GitHub account to Cloudflare? Create an empty Worker in 
 
 ## Local Development & Hygiene
 
-- `npm run check && npm test && npm run hygiene` matches CI. The hygiene gate blocks real `*.workers.dev` hostnames (case-insensitive), local machine paths (drive letters / `/Users` / `/root` / UNC), personal emails, tokens, and tracked or staged local artifacts (`.workbuddy*`, `.shots`, `.hygiene-deny.local`, `*.log`, `*.local.md`, `*.key|pem|pid`).
+- `npm run check && npm test && npm run hygiene` matches CI. The hygiene gate blocks real `*.workers.dev` hostnames (case-insensitive), local machine paths (drive letters / `/Users` / `/root` / UNC), personal emails, tokens, and tracked or staged local artifacts (`.workbuddy*`, `.shots`, `.hygiene-deny.local`, `wrangler.local.jsonc`, `*.log`, `*.local.md`, `*.key|pem|pid`).
 - It also reads optional local-only deny terms from `.hygiene-deny.local` (gitignored, never stage it) so your private project names never need to be published.
 - `npm run hooks` enables the bundled pre-commit hook (`.githooks/pre-commit`) once per clone; every commit is scanned before it is created.
 

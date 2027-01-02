@@ -1,14 +1,18 @@
 {
   "name": "gemini-mcp-github",
-  "version": "2.3.4",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "scripts": {
     "check": "node --input-type=module --check < worker.js",
-    "test": "node --test tests/worker.test.mjs",
+    "test": "node --test tests/worker.test.mjs tests/deploy.test.mjs",
     "hygiene": "node scripts/hygiene.mjs",
-    "hooks": "git config core.hooksPath .githooks"
+    "hooks": "git config core.hooksPath .githooks",
+    "deploy:oneclick": "node scripts/deploy-oneclick.mjs",
+    "repo:add": "node scripts/manage-repos.mjs add",
+    "repo:remove": "node scripts/manage-repos.mjs remove",
+    "repo:list": "node scripts/manage-repos.mjs list"
   },
   "cloudflare": {
     "bindings": {
@@ -22,7 +26,7 @@
         "description": "Client ID entered in Gemini Developer Mode (default: my-repo-gemini)."
       },
       "GITHUB_TOKEN": {
-        "description": "Fine-grained GitHub PAT scoped to this single repository."
+        "description": "Fine-grained GitHub PAT scoped strictly to your whitelisted repository/repositories."
       },
       "MCP_AUTH_TOKEN": {
         "description": "40+ char random token for direct CLI/script Bearer auth."
@@ -32,7 +36,16 @@
       },
       "OAUTH_SIGNING_SECRET": {
         "description": "40+ char random HMAC signing key for OAuth access/refresh tokens."
+      },
+      "ALLOWED_REPOS": {
+        "description": "Optional comma-separated whitelist of owner/repo. Leave empty to fall back to GITHUB_OWNER + GITHUB_REPO."
+      },
+      "DEFAULT_REPO": {
+        "description": "Optional default repo (must be in ALLOWED_REPOS); defaults to the first whitelist entry."
       }
     }
+  },
+  "devDependencies": {
+    "wrangler": "^4.119.0"
   }
 }

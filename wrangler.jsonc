@@ -7,6 +7,9 @@
   // 保留 Cloudflare 面板手动添加的明文变量（如连通后新增的 OAUTH_DISABLE_REGISTER=true），防止后续自动构建覆盖
   "keep_vars": true,
   "vars": {
-    "OAUTH_CLIENT_ID": "my-repo-gemini"
+    "OAUTH_CLIENT_ID": "my-repo-gemini",
+    // 多仓白名单（逗号分隔，例如 "acme/repo-a,acme/repo-b"）。留空则回退旧的 GITHUB_OWNER + GITHUB_REPO 单仓配置
+    "ALLOWED_REPOS": "",
+    "DEFAULT_REPO": ""
   }
 }

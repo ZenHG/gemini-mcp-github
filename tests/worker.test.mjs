@@ -394,3 +394,146 @@ test("Consent page adapts to Accept-Language (en vs zh)", async () => {
   assert.equal(zhPost.status, 403);
   assert.match(zhPostHtml, /审批口令错误，授权已拒绝。/);
 });
+
+// ---------- v3.0 multi-repo whitelist routing ----------
+import { resolveTargetRepo } from "../worker.js";
+
+const MULTI_ENV = {
+  ...BASE_ENV,
+  ALLOWED_REPOS: "acme/app-one, acme/app-two, other-org/app-one",
+  DEFAULT_REPO: "acme/app-two"
+};
+
+test("resolveTargetRepo: default falls back to DEFAULT_REPO or first whitelist entry", () => {
+  assert.deepEqual(resolveTargetRepo(undefined, MULTI_ENV), { owner: "acme", repo: "app-two" });
+  assert.deepEqual(resolveTargetRepo("", MULTI_ENV), { owner: "acme", repo: "app-two" });
+  const noDefault = { ...MULTI_ENV };
+  delete noDefault.DEFAULT_REPO;
+  assert.deepEqual(resolveTargetRepo(undefined, noDefault), { owner: "acme", repo: "app-one" });
+});
+
+test("resolveTargetRepo: legacy single-repo GITHUB_OWNER/GITHUB_REPO stays compatible", () => {
+  assert.deepEqual(resolveTargetRepo(undefined, BASE_ENV), { owner: "acme", repo: "secret-repo" });
+  assert.deepEqual(resolveTargetRepo("secret-repo", BASE_ENV), { owner: "acme", repo: "secret-repo" });
+  assert.deepEqual(resolveTargetRepo("ACME/Secret-Repo", BASE_ENV), { owner: "acme", repo: "secret-repo" });
+  assert.throws(() => resolveTargetRepo("acme/other", BASE_ENV), /repo_not_allowed/);
+});
+
+test("resolveTargetRepo: accepts full owner/repo and unique short name, rejects ambiguous short name", () => {
+  assert.deepEqual(resolveTargetRepo("acme/app-one", MULTI_ENV), { owner: "acme", repo: "app-one" });
+  assert.deepEqual(resolveTargetRepo("ACME/APP-TWO", MULTI_ENV), { owner: "acme", repo: "app-two" });
+  assert.deepEqual(resolveTargetRepo("app-two", MULTI_ENV), { owner: "acme", repo: "app-two" });
+  assert.throws(
+    () => resolveTargetRepo("app-one", MULTI_ENV),
+    (err) => /ambiguous_repo/.test(err.message) && /acme\/app-one/.test(err.message) && /other-org\/app-one/.test(err.message)
+  );
+});
+
+test("resolveTargetRepo: rejects non-whitelisted repos and traversal/injection, never calls GitHub", async () => {
+  for (const bad of ["acme/other", "evil/app-one", "../secret", "acme/../secret", "acme/app-one?x=1", "acme/app-one#frag", "acme%2Fapp-one", "acme\\app-one", "acme/app-one/extra", "a b/c"]) {
+    assert.throws(() => resolveTargetRepo(bad, MULTI_ENV), /allowed_repos/, `should reject ${bad}`);
+  }
+  assert.throws(() => resolveTargetRepo("app-one", MULTI_ENV), /ambiguous_repo/);
+
+  const origFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => { called++; throw new Error("must not call GitHub"); };
+  try {
+    const res = await worker.fetch(
+      mcpReq({ jsonrpc: "2.0", id: 20, method: "tools/call", params: { name: "repo", arguments: { op: "list", repo: "evil/app-one" } } }),
+      MULTI_ENV
+    );
+    const json = await res.json();
+    assert.equal(json.result.isError, true);
+    const payload = JSON.parse(json.result.content[0].text);
+    assert.equal(payload.error, "repo_not_allowed");
+    assert.deepEqual(payload.allowed_repos, ["acme/app-one", "acme/app-two", "other-org/app-one"]);
+    assert.equal(payload.default_repo, "acme/app-two");
+    assert.equal(called, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("op repos returns default_repo and allowed_repos", async () => {
+  const res = await worker.fetch(
+    mcpReq({ jsonrpc: "2.0", id: 21, method: "tools/call", params: { name: "repo", arguments: { op: "repos" } } }),
+    MULTI_ENV
+  );
+  const json = await res.json();
+  assert.equal(json.result.isError, false);
+  const payload = JSON.parse(json.result.content[0].text);
+  assert.equal(payload.default_repo, "acme/app-two");
+  assert.deepEqual(payload.allowed_repos, ["acme/app-one", "acme/app-two", "other-org/app-one"]);
+
+  // legacy single-repo config
+  const legacyRes = await worker.fetch(
+    mcpReq({ jsonrpc: "2.0", id: 22, method: "tools/call", params: { name: "repo", arguments: { op: "repos" } } }),
+    BASE_ENV
+  );
+  const legacyJson = await legacyRes.json();
+  const legacyPayload = JSON.parse(legacyJson.result.content[0].text);
+  assert.deepEqual(legacyPayload, { default_repo: "acme/secret-repo", allowed_repos: ["acme/secret-repo"] });
+});
+
+test("tools/list schema embeds whitelist and exposes optional repo field", async () => {
+  const res = await worker.fetch(mcpReq({ jsonrpc: "2.0", id: 23, method: "tools/list" }), MULTI_ENV);
+  const data = await res.json();
+  const tool = data.result.tools[0];
+  assert.match(tool.description, /acme\/app-one, acme\/app-two, other-org\/app-one/);
+  assert.match(tool.description, /default: acme\/app-two/);
+  assert.ok(tool.inputSchema.properties.repo);
+  assert.match(tool.inputSchema.properties.repo.description, /acme\/app-two/);
+  assert.ok(tool.inputSchema.properties.op.enum.includes("repos"));
+});
+
+test("list / batch_read / commits route to requested whitelisted repo and annotate owner/repo", async () => {
+  const origFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    seen.push(u);
+    if (u.includes("/contents/") && !u.includes("raw")) return new Response(JSON.stringify([{ type: "file", path: "a.txt", size: 1 }]), { status: 200 });
+    if (u.includes("/contents/")) return new Response("hello", { status: 200 });
+    if (u.includes("/commits")) return new Response(JSON.stringify([{ sha: "abcdef1234", commit: { author: { date: "2026-01-01" }, message: "init" } }]), { status: 200 });
+    throw new Error(`Unexpected fetch: ${u}`);
+  };
+  try {
+    const listRes = await worker.fetch(
+      mcpReq({ jsonrpc: "2.0", id: 30, method: "tools/call", params: { name: "repo", arguments: { op: "list", repo: "other-org/app-one" } } }),
+      MULTI_ENV
+    );
+    const listText = (await listRes.json()).result.content[0].text;
+    assert.match(listText, /# list other-org\/app-one/);
+
+    const readRes = await worker.fetch(
+      mcpReq({ jsonrpc: "2.0", id: 31, method: "tools/call", params: { name: "repo", arguments: { op: "batch_read", repo: "app-two", paths: ["a.txt"] } } }),
+      MULTI_ENV
+    );
+    const readText = (await readRes.json()).result.content[0].text;
+    assert.match(readText, /^# repo: acme\/app-two/);
+
+    const commitRes = await worker.fetch(
+      mcpReq({ jsonrpc: "2.0", id: 32, method: "tools/call", params: { name: "repo", arguments: { op: "commits", repo: "other-org/app-one" } } }),
+      MULTI_ENV
+    );
+    const commitText = (await commitRes.json()).result.content[0].text;
+    assert.match(commitText, /# commits other-org\/app-one/);
+
+    assert.ok(seen.some((u) => u.includes("/repos/other-org/app-one/contents")));
+    assert.ok(seen.some((u) => u.includes("/repos/acme/app-two/contents/a.txt")));
+    assert.ok(seen.some((u) => u.includes("/repos/other-org/app-one/commits")));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("GET /health reports ok without leaking repo names", async () => {
+  const res = await worker.fetch(new Request("https://example.workers.dev/health"), MULTI_ENV);
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.doesNotMatch(text, /app-one|app-two|secret-repo/);
+  const json = JSON.parse(text);
+  assert.equal(json.status, "ok");
+  assert.equal(json.version, "3.0.0");
+});

@@ -34,22 +34,127 @@ const DEFAULT_ALLOWED_REDIRECT_HOSTS = [
   ".googleapis.com"
 ];
 
-function getRepoTarget(env) {
-  const owner = String(env?.GITHUB_OWNER || OWNER).trim();
-  const repo = String(env?.GITHUB_REPO || REPO).trim();
-  if (
-    !owner ||
-    !repo ||
-    owner === "<YOUR_GITHUB_USER>" ||
-    repo === "<YOUR_REPO>" ||
-    /[\s/<>\\]/.test(owner) ||
-    /[\s/<>\\]/.test(repo)
-  ) {
-    throw new Error(
-      "Worker misconfigured: configure GITHUB_OWNER and GITHUB_REPO env vars (or replace OWNER / REPO constants at the top of worker.js)."
-    );
+const REPO_PART_RE = /^[A-Za-z0-9_.-]+$/;
+const WORKER_VERSION = "3.0.0";
+
+function normalizeRepoTarget(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s || /[\s?#%\\]/.test(s) || s.includes("..")) return null;
+  const parts = s.split("/");
+  if (parts.length !== 2) return null;
+  const [owner, repo] = parts;
+  if (!REPO_PART_RE.test(owner) || !REPO_PART_RE.test(repo)) return null;
+  if (owner === "." || repo === ".") return null;
+  return { owner, repo, full: `${owner}/${repo}` };
+}
+
+// 白名单解析：优先 ALLOWED_REPOS；未配置时回退旧 GITHUB_OWNER + GITHUB_REPO 单仓配置（100% 向后兼容）
+function getWhitelistConfig(env) {
+  const entries = [];
+  const rawAllowed = String(env?.ALLOWED_REPOS || "").trim();
+  if (rawAllowed) {
+    for (const piece of rawAllowed.split(",")) {
+      const t = piece.trim();
+      if (!t) continue;
+      const n = normalizeRepoTarget(t);
+      if (!n) {
+        throw new Error(
+          `Worker misconfigured: invalid ALLOWED_REPOS entry "${t}". Expected comma-separated owner/repo list.`
+        );
+      }
+      if (!entries.some((e) => e.full.toLowerCase() === n.full.toLowerCase())) entries.push(n);
+    }
   }
-  return { owner, repo };
+  if (entries.length === 0) {
+    const owner = String(env?.GITHUB_OWNER || OWNER).trim();
+    const repo = String(env?.GITHUB_REPO || REPO).trim();
+    if (
+      !owner ||
+      !repo ||
+      owner === "<YOUR_GITHUB_USER>" ||
+      repo === "<YOUR_REPO>" ||
+      /[\s/<>\\]/.test(owner) ||
+      /[\s/<>\\]/.test(repo)
+    ) {
+      throw new Error(
+        "Worker misconfigured: configure GITHUB_OWNER and GITHUB_REPO env vars (or replace OWNER / REPO constants at the top of worker.js)."
+      );
+    }
+    entries.push({ owner, repo, full: `${owner}/${repo}` });
+  }
+  let defaultTarget = entries[0];
+  const rawDefault = String(env?.DEFAULT_REPO || "").trim();
+  if (rawDefault) {
+    const n = normalizeRepoTarget(rawDefault);
+    const hit = n && entries.find((e) => e.full.toLowerCase() === n.full.toLowerCase());
+    if (!hit) {
+      throw new Error(
+        `Worker misconfigured: DEFAULT_REPO "${rawDefault}" is not in ALLOWED_REPOS [${entries.map((e) => e.full).join(", ")}].`
+      );
+    }
+    defaultTarget = hit;
+  }
+  return { entries, defaultTarget };
+}
+
+function repoRejected(requested, cfg, code, reason) {
+  const err = new Error(
+    JSON.stringify({
+      error: code,
+      message: reason,
+      requested: String(requested ?? ""),
+      default_repo: cfg.defaultTarget.full,
+      allowed_repos: cfg.entries.map((e) => e.full)
+    })
+  );
+  err.code = code;
+  return err;
+}
+
+// 严格白名单路由：未传 repo 用 DEFAULT_REPO（或白名单首项）；越权/非法一律拒绝，不发任何 GitHub 请求
+export function resolveTargetRepo(requestedRepo, env) {
+  const cfg = getWhitelistConfig(env);
+  const req = requestedRepo == null ? "" : String(requestedRepo).trim();
+  if (!req) return { owner: cfg.defaultTarget.owner, repo: cfg.defaultTarget.repo };
+
+  if (/[\s?#%\\]/.test(req) || req.includes("..")) {
+    throw repoRejected(req, cfg, "invalid_repo", `Invalid repo "${req}": query strings, fragments, URL encoding, backslashes and path traversal are forbidden.`);
+  }
+  if (req.includes("/")) {
+    const n = normalizeRepoTarget(req);
+    if (!n) {
+      throw repoRejected(req, cfg, "invalid_repo", `Invalid repo "${req}": expected "owner/repo" using only [A-Za-z0-9_.-].`);
+    }
+    const hit = cfg.entries.find((e) => e.full.toLowerCase() === n.full.toLowerCase());
+    if (!hit) {
+      throw repoRejected(req, cfg, "repo_not_allowed", `Repo "${req}" is not in the whitelist. Allowed repos: [${cfg.entries.map((e) => e.full).join(", ")}]. Default: ${cfg.defaultTarget.full}.`);
+    }
+    return { owner: hit.owner, repo: hit.repo };
+  }
+  if (!REPO_PART_RE.test(req) || req === "." || req === "..") {
+    throw repoRejected(req, cfg, "invalid_repo", `Invalid repo "${req}".`);
+  }
+  const matches = cfg.entries.filter((e) => e.repo.toLowerCase() === req.toLowerCase());
+  if (matches.length === 0) {
+    throw repoRejected(req, cfg, "repo_not_allowed", `Repo "${req}" is not in the whitelist. Allowed repos: [${cfg.entries.map((e) => e.full).join(", ")}]. Default: ${cfg.defaultTarget.full}.`);
+  }
+  if (matches.length > 1) {
+    throw repoRejected(req, cfg, "ambiguous_repo", `Short repo name "${req}" is ambiguous: matches [${matches.map((e) => e.full).join(", ")}]. Pass full "owner/repo".`);
+  }
+  return { owner: matches[0].owner, repo: matches[0].repo };
+}
+
+function getRepoTarget(env) {
+  return resolveTargetRepo("", env);
+}
+
+function whitelistSummary(env) {
+  try {
+    const cfg = getWhitelistConfig(env);
+    return { allowed: cfg.entries.map((e) => e.full), defaultRepo: cfg.defaultTarget.full };
+  } catch {
+    return { allowed: [], defaultRepo: "" };
+  }
 }
 
 const CORS_HEADERS = {
@@ -59,14 +164,15 @@ const CORS_HEADERS = {
 };
 
 function getTools(env) {
-  const targetOwner = String(env?.GITHUB_OWNER || OWNER).trim();
-  const targetRepo = String(env?.GITHUB_REPO || REPO).trim();
+  const { allowed, defaultRepo } = whitelistSummary(env);
+  const allowedText = allowed.length ? allowed.join(", ") : "(not configured)";
+  const defaultText = defaultRepo || "(not configured)";
   return [
   {
     name: "repo",
     description:
-      `Unified MCP tool locked to ${targetOwner}/${targetRepo}. Supports: ` +
-      "list (directory/tree listing), batch_read (read 1..25 plain-text files with optional line ranges), " +
+      `Unified MCP tool routed by a strict repo whitelist. Allowed repos: [${allowedText}]; default: ${defaultText}. Supports: ` +
+      "repos (list allowed repos & default), list (directory/tree listing), batch_read (read 1..25 plain-text files with optional line ranges), " +
       "commits (list recent commits or inspect a single commit diff), and " +
       "ship_pr (atomically create/update a non-master/main branch, push/delete multiple files in 1 commit, and open/update a Pull Request).",
     inputSchema: {
@@ -74,8 +180,12 @@ function getTools(env) {
       properties: {
         op: {
           type: "string",
-          enum: ["list", "batch_read", "commits", "ship_pr"],
+          enum: ["repos", "list", "batch_read", "commits", "ship_pr"],
           description: "Operation to perform."
+        },
+        repo: {
+          type: "string",
+          description: `[all ops] Optional target repo. Allowed: [${allowedText}]. Short repo name is accepted only when unique. Default: ${defaultText}.`
         },
         // --- list ---
         path: {
@@ -283,8 +393,8 @@ async function ghJson(url, env, options = {}) {
 }
 
 // 精确匹配分支 HEAD SHA，避免 GitHub /git/ref 在存在同名分支前缀时返回数组导致误判
-async function getBranchHeadSha(branch, env) {
-  const { owner, repo } = getRepoTarget(env);
+async function getBranchHeadSha(branch, env, target) {
+  const { owner, repo } = target;
   const url = `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${encodePathSegments(branch)}`;
   const res = await fetch(url, { headers: ghHeaders(env) });
   if (res.status === 404) return null;
@@ -301,15 +411,15 @@ async function getBranchHeadSha(branch, env) {
 }
 
 // 仓库默认分支探测：未显式传 base 时用，避免硬编码 "master" 在 main 仓库上直接撞 404。
-async function getDefaultBranch(env) {
-  const { owner, repo } = getRepoTarget(env);
+async function getDefaultBranch(env, target) {
+  const { owner, repo } = target;
   const repoMeta = await ghJson(`https://api.github.com/repos/${owner}/${repo}`, env);
   return validateBranchName(repoMeta?.default_branch || "main", { forbidProtected: false });
 }
 
 // ---------- op: list ----------
 async function opList(args, env) {
-  const { owner, repo } = getRepoTarget(env);
+  const { owner, repo } = resolveTargetRepo(args?.repo, env);
   const dirPath = cleanPath(args?.path || "", true);
   const ref = args?.ref ? String(args.ref).trim() : "";
 
@@ -323,7 +433,7 @@ async function opList(args, env) {
       `${e.type === "tree" ? "[DIR] " : "[FILE]"} ${e.path}${e.size != null ? ` (${e.size} B)` : ""}`
     );
     const truncNote = data.truncated ? "\n[WARNING] Tree output truncated by GitHub API." : "";
-    return `# list (recursive) ${dirPath || "/"} @ ${treeRef} | ${matched.length} entries\n\n${lines.join("\n")}${truncNote}`;
+    return `# list (recursive) ${owner}/${repo} ${dirPath || "/"} @ ${treeRef} | ${matched.length} entries\n\n${lines.join("\n")}${truncNote}`;
   }
 
   const encoded = dirPath ? encodePathSegments(dirPath) : "";
@@ -336,7 +446,7 @@ async function opList(args, env) {
   const lines = data.map((item) =>
     `${item.type === "dir" ? "[DIR] " : "[FILE]"} ${item.path} (${item.size} B)`
   );
-  return `# list ${dirPath || "/"}${ref ? ` @ ${ref}` : ""} | ${data.length} entries\n\n${lines.join("\n")}`;
+  return `# list ${owner}/${repo} ${dirPath || "/"}${ref ? ` @ ${ref}` : ""} | ${data.length} entries\n\n${lines.join("\n")}`;
 }
 
 // 流式读取响应体，超过上限立即 cancel，防止 chunked 大文件撑爆 Worker 内存
@@ -383,7 +493,7 @@ async function readTextWithLimit(res, maxBytes) {
 
 // ---------- op: batch_read ----------
 async function opBatchRead(args, env) {
-  const { owner, repo } = getRepoTarget(env);
+  const { owner, repo } = resolveTargetRepo(args?.repo, env);
   const ref = args?.ref ? String(args.ref).trim() : "";
   const defaultStart = Number(args?.start_line) || 1;
   const defaultEnd = Number(args?.end_line) || 0;
@@ -449,12 +559,12 @@ async function opBatchRead(args, env) {
     })
   );
 
-  return blocks.join("\n\n============================================================\n\n");
+  return `# repo: ${owner}/${repo}\n\n${blocks.join("\n\n============================================================\n\n")}`;
 }
 
 // ---------- op: commits ----------
 async function opCommits(args, env) {
-  const { owner, repo } = getRepoTarget(env);
+  const { owner, repo } = resolveTargetRepo(args?.repo, env);
   if (args?.sha) {
     const sha = String(args.sha).trim();
     const url = `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`;
@@ -467,7 +577,7 @@ async function opCommits(args, env) {
       return meta;
     });
     return [
-      `# commit ${c.sha}`,
+      `# commit ${owner}/${repo} ${c.sha}`,
       `Author: ${c.commit?.author?.name} <${c.commit?.author?.email}> (${c.commit?.author?.date})`,
       `Message:\n${c.commit?.message || ""}`,
       `Stats: +${c.stats?.additions ?? 0} / -${c.stats?.deletions ?? 0} (${c.files?.length ?? 0} files)`,
@@ -489,14 +599,15 @@ async function opCommits(args, env) {
     const firstLine = (c.commit?.message || "").split(/\r?\n/)[0];
     return `${shortSha} | ${date} | ${firstLine}`;
   });
-  return `# commits (${lines.length})\n\n${lines.join("\n")}`;
+  return `# commits ${owner}/${repo} (${lines.length})\n\n${lines.join("\n")}`;
 }
 
 // ---------- op: ship_pr（原子建分支 + 单 Commit 推/删多文件 + 创建或更新 PR）----------
 async function opShipPr(args, env) {
-  const { owner, repo } = getRepoTarget(env);
+  const target = resolveTargetRepo(args?.repo, env);
+  const { owner, repo } = target;
   const branch = validateBranchName(args?.branch, { forbidProtected: true, env });
-  const defaultBranch = await getDefaultBranch(env);
+  const defaultBranch = await getDefaultBranch(env, target);
   if (branch.toLowerCase() === defaultBranch.toLowerCase()) {
     throw new Error(`Write blocked by Worker guardrail: pushing to default branch "${branch}" is forbidden.`);
   }
@@ -538,10 +649,10 @@ async function opShipPr(args, env) {
 
   // 2. 定位父提交（优先目标分支，不存在则基于 base 分支）
   let branchExisted = true;
-  let parentCommitSha = await getBranchHeadSha(branch, env);
+  let parentCommitSha = await getBranchHeadSha(branch, env, target);
   if (!parentCommitSha) {
     branchExisted = false;
-    parentCommitSha = await getBranchHeadSha(base, env);
+    parentCommitSha = await getBranchHeadSha(base, env, target);
     if (!parentCommitSha) {
       throw new Error(`Base branch "${base}" does not exist.`);
     }
@@ -629,6 +740,14 @@ async function handleToolCall(name, args, env) {
     throw new Error(`Unknown tool: ${name}`);
   }
   switch (args?.op) {
+    case "repos": {
+      const cfg = getWhitelistConfig(env);
+      return JSON.stringify(
+        { default_repo: cfg.defaultTarget.full, allowed_repos: cfg.entries.map((e) => e.full) },
+        null,
+        2
+      );
+    }
     case "list":
       return opList(args, env);
     case "batch_read":
@@ -638,7 +757,7 @@ async function handleToolCall(name, args, env) {
     case "ship_pr":
       return opShipPr(args, env);
     default:
-      throw new Error(`Unsupported op "${args?.op}". Expected one of: list, batch_read, commits, ship_pr.`);
+      throw new Error(`Unsupported op "${args?.op}". Expected one of: repos, list, batch_read, commits, ship_pr.`);
   }
 }
 
@@ -1129,6 +1248,17 @@ async function route(request, env) {
   if (request.method === "POST" && path === "/token") return handleToken(request, env);
   if (request.method === "POST" && path === "/register") return handleRegister(env);
 
+  if (request.method === "GET" && (path === "/health" || path === "/healthz")) {
+    let info;
+    try {
+      const cfg = getWhitelistConfig(env);
+      info = { status: "ok", service: "unified-github-mcp", version: WORKER_VERSION, allowed_repo_count: cfg.entries.length };
+    } catch {
+      info = { status: "misconfigured", service: "unified-github-mcp", version: WORKER_VERSION };
+    }
+    return jsonResp(info);
+  }
+
   if (request.method !== "POST") {
     return new Response("MCP Streamable HTTP endpoint. Use POST.", { status: 405, headers: CORS_HEADERS });
   }
@@ -1163,7 +1293,7 @@ async function route(request, env) {
       result: {
         protocolVersion: params?.protocolVersion || "2025-03-26",
         capabilities: { tools: {} },
-        serverInfo: { name: "unified-github-mcp", version: "2.3.3" }
+        serverInfo: { name: "unified-github-mcp", version: WORKER_VERSION }
       }
     });
   }
