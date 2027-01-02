@@ -132,10 +132,8 @@ export function buildLocalWranglerConfig(baseCfg, existingLocalCfg, { name, repo
   else if (disableRegister === false) delete vars.OAUTH_DISABLE_REGISTER;
   return {
     $schema: "node_modules/wrangler/config-schema.json",
-    name,
     main: "./worker.js",
     compatibility_date: base.compatibility_date || "2026-12-18",
-    keep_vars: true,
     ...existing,
     name,
     keep_vars: true,

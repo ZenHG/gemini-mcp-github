@@ -16,9 +16,11 @@ const staged = new Set(gitList(["diff", "--cached", "--name-only", "-z"]));
 
 // 1) Local-dev artifacts / private docs must never be tracked or staged
 const forbiddenPath = [
-  /(^|\/)(\.workbuddy-ai|\.workbuddy|\.shots|\.wrangler|node_modules|dist|refs|memory)(\/|$)/,
+  /(^|\/)(\.workbuddy[^/]*|\.shots|\.wrangler|node_modules|dist|refs|memory)(\/|$)/,
   /(^|\/)(密钥记录|MEMORY)(\.|$)/,
-  /(^|\/)(\.env|\.dev\.vars|\.hygiene-deny\.local|byok\.json|wrangler\.local\.jsonc)$/,
+  /(^|\/)\.env(?!\.example$)(\.[^/]*)?$/i,
+  /(^|\/)\.dev\.vars(?!\.example$)(\.[^/]*)?$/i,
+  /(^|\/)(\.hygiene-deny\.local|byok\.json|wrangler\.local\.jsonc)$/i,
   /\.log$/i,
   /\.local\.md$/i,
   /\.(key|pem|pid)$/i
@@ -28,12 +30,14 @@ const mediaPath = /\.(png|jpe?g|webp|gif|mp4|mov)$/i;
 const allowedMedia = /^docs\/screenshots\/[a-z0-9._-]+\.(png|jpe?g)$/i;
 
 // 2) Generic leak patterns (allowed placeholders are whitelisted)
-const workersHost = /(^|[^A-Za-z0-9_\-\u4e00-\u9fa5<])?([a-z0-9][a-z0-9-]*)\.workers\.dev/gi;
+const workersHost = /(?:[a-z0-9-]+\.)+workers\.dev/gi;
+const emailRe = /[A-Za-z0-9._%+-]+@(?:gmail|qq|163|126|outlook|hotmail|icloud|yahoo|foxmail|sina|sohu|139|live|proton(?:mail)?|yandex)\.[A-Za-z.]+/i;
 const rules = [
-  { name: "personal email", re: /[A-Za-z0-9._%+-]+@(?:gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\.[A-Za-z.]+/i },
-  { name: "local machine path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home|root)\/[A-Za-z0-9._-]+|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+/ },
+  { name: "personal email", re: emailRe },
+  { name: "local machine path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home|root)\/[A-Za-z0-9._-]+|(?:^|[\s"'=(:])~[\\/][A-Za-z0-9._-]|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+/i },
   { name: "GitHub token", re: /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/ },
-  { name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ }
+  { name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
+  { name: "personal deploy link", re: /deploy\.workers\.cloudflare\.com\/\?url=/i }
 ];
 const allowedWorkersSub = new Set(["example", "xxx"]);
 
@@ -55,11 +59,12 @@ for (const f of files.filter(isText)) {
   lines.forEach((line, i) => {
     const at = `${f}:${i + 1}`;
     for (const r of rules) {
-      if (f === "scripts/hygiene.mjs" && r.name === "local machine path") continue;
+      if (f === "scripts/hygiene.mjs" && (r.name === "local machine path" || r.name === "personal deploy link")) continue;
       if (r.re.test(line)) errors.push(`${at}: ${r.name}`);
     }
     for (const m of line.matchAll(workersHost)) {
-      if (!allowedWorkersSub.has(m[2].toLowerCase())) errors.push(`${at}: real workers.dev hostname (${m[2][0]}***)`);
+      const sub = m[0].toLowerCase().split(".").slice(-3)[0];
+      if (!allowedWorkersSub.has(sub)) errors.push(`${at}: real workers.dev hostname (${sub[0]}***)`);
     }
     for (const term of localDeny) {
       if (line.toLowerCase().includes(term.toLowerCase())) errors.push(`${at}: private identifier (${term[0]}***)`);
@@ -69,14 +74,14 @@ for (const f of files.filter(isText)) {
 
 // 4) .gitignore must keep local dev dirs out
 const ignore = readFileSync(".gitignore", "utf8");
-for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", "wrangler.local.jsonc", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md"]) {
+for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", "wrangler.local.jsonc", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md", "*.key", "*.pem", "*.pid", "byok.json"]) {
   if (!ignore.includes(need)) errors.push(`.gitignore: missing "${need}"`);
 }
 
 // 5) Commit authors must use noreply email
 const authors = execFileSync("git", ["log", "--all", "--format=%ae%n%ce"], { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
 for (const e of new Set(authors)) {
-  if (/@(gmail|qq|163|126|outlook|hotmail|icloud|yahoo)\./i.test(e)) errors.push(`git history: personal commit email (${e})`);
+  if (emailRe.test(e)) errors.push(`git history: personal commit email (${e})`);
 }
 
 if (errors.length) {

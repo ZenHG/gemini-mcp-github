@@ -61,12 +61,12 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 3. Once connected, add `OAUTH_DISABLE_REGISTER=true` (in `wrangler.local.jsonc` `vars` then redeploy, or via the dashboard; `keep_vars: true` preserves it across deploys) to lock down `/register` (`POST /register` returns `403`).
 
-### Option B: Official Web Deploy Button ([https://deploy.workers.cloudflare.com/](https://deploy.workers.cloudflare.com/))
+### Option B: Official Web Deploy Button (click **Deploy to Cloudflare** at the top of this page)
 
 1. Click **Deploy to Cloudflare** at the top of this page and fill the encrypted secrets (`GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`; for single-repo also `GITHUB_OWNER` + `GITHUB_REPO`, or use `ALLOWED_REPOS` + `DEFAULT_REPO` for multi-repo). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
 2. Complete Gemini connection as in Option A steps 2–3.
 
-> **Option B field notes (verified since v2.3.1; docs synced to v2.3.4 — the legacy browser-automation walkthrough is now a fallback/historical option)**
+> **Option B field notes (verified since v2.3.1; docs synced to v3.0.0 — the legacy browser-automation walkthrough is now a fallback/historical option)**
 > - The authorization chain is long by design: GitHub login → Authorize (Cloudflare Workers and Pages) → install the GitHub App (choose All repositories) → possibly a 6-digit GitHub Confirm access code. If the Authorize button appears unclickable, refresh or try another browser.
 > - After the GitHub App install you may land on a "select a repository / create a Worker" page—that means the redirect lost context. **Return to this page and click Deploy to Cloudflare again** to get back to the setup form.
 > - In the form: pick your Git account → tick "Create dedicated Git repository" → any project name (it becomes the new private repo name) → fill the encrypted fields → Deploy. Cloudflare creates a new private repo and pushes the template; your existing repo is untouched.
@@ -76,7 +76,9 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 ### Option C: Zero-Git Single-File Paste (fallback)
 
-Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWNER` and `REPO` at lines 6–7 (or set `ALLOWED_REPOS` / `DEFAULT_REPO` / `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the variables above, and deploy.
+1. **GitHub** → create a fine-grained PAT scoped to your whitelisted repositories, with `Contents` + `Pull requests` = Read and write
+2. **Cloudflare** → create an empty Worker, paste `worker.js`, edit `OWNER` / `REPO` at lines 8–9 (or set `ALLOWED_REPOS` / `DEFAULT_REPO` / `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the variables above, and deploy
+3. **Gemini** → add the remote MCP in Developer Mode, enter the Worker URL, tick the risk checkbox, and enter the approval PIN
 
 ### Single Worker, Multi-Repo Whitelist
 
@@ -107,14 +109,15 @@ Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWN
 
 - A GitHub account with a target repository
 - A free Cloudflare account (no credit card required)
+- You can access and sign in to [gemini.google.com](https://gemini.google.com), and your account has the Developer Mode entry
 - A **personal Gmail account** with **Gemini Developer Mode** access and **Gemini Apps Activity** enabled ([https://myactivity.google.com/product/gemini](https://myactivity.google.com/product/gemini)). An English UI is a **Gemini client/account troubleshooting tip**, not a Worker server-side or OAuth consent-page hard requirement; the Worker consent page independently switches `lang="zh"` / `lang="en"` via `Accept-Language` (`?hl=en` works without changing account settings)
 - If using **Gemini Tasks mode**, also enable *Settings → Task settings → Network access for remote computer*
 
 ## 5-Layer Defense-in-Depth Security Model
 
 1. **Repo Whitelist Lock**: Only repos in `ALLOWED_REPOS` are reachable; out-of-whitelist and traversal requests are rejected before any GitHub API call (falls back to the legacy single-repo config — top-level `OWNER` / `REPO` overridden by `GITHUB_OWNER` / `GITHUB_REPO` env vars, env wins — when unset).
-2. **Hard Write Guardrails**: Pushing to `master`, `main`, the repo's `default_branch`, `.git` (case-insensitive), or `.github/workflows` is rejected server-side; optional `FORBIDDEN_WRITE_PATHS` and `ALLOWED_BRANCH_PREFIXES` provide tighter scoping.
-3. **Least-Privilege PAT**: Fine-grained token granted access only to whitelisted repositories.
+2. **Hard Write Guardrails**: Pushing to `master`, `main`, the repo's `default_branch`, `.git` (case-insensitive), or `.github/workflows` is rejected server-side; only non-protected branches + PRs are writable; the `ALLOWED_BRANCH_PREFIXES` env var and `FORBIDDEN_WRITE_PATHS` in `worker.js` tighten scoping further.
+3. **Least-Privilege PAT**: Fine-grained token scoped only to whitelisted repositories, with just read + write files + open PR permissions.
 4. **Owner Approval PIN**: OAuth `/authorize` requires a high-entropy `OAUTH_APPROVE_PIN` (recommended 12–16 alphanumeric chars) verified via constant-time SHA-256 comparison (`403` on mismatch).
 5. **Short-Lived Signed Tokens**: HMAC-SHA256 stateless tokens (1-hour access token, 30-day sliding refresh window), mandatory PKCE S256, redirect URI host allowlist, and post-setup `/register` kill switch.
 
@@ -125,7 +128,7 @@ Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWN
 | **Web OAuth connectivity** | No OAuth Dynamic Client Registration (DCR); GitHub OAuth Apps require a `client_secret`, which suits IDE/CLI clients with static Bearer headers | Built-in standard OAuth 2.0 (DCR + mandatory PKCE + public-client compatible), ready out of the box for Gemini Web |
 | **Web quota leverage** | Fine-grained tools (reading, branching, committing, and opening a PR take multiple rounds with larger schema overhead) | Single aggregated `repo` tool: `batch_read` reads 25 files per call, `ship_pr` commits multiple files atomically and opens a PR—collapsing many rounds into 1–2 |
 | **Safety floor when delegating** | Relies on repository Rulesets and the `/readonly` path; designed as a general multi-repo ecosystem | Server-side repo whitelist lock + writes blocked to `main` / `master` / default branch and `.github/workflows`, safe enough to let the web client edit code |
-| **Best fit** | IDE workflows (VS Code / Cursor / Claude Code) or managing Issues / Actions / multiple repos | Squeezing maximum value from a Gemini Web subscription at zero extra API cost while safely reading/PR-ing one private repo |
+| **Best fit** | IDE workflows (VS Code / Cursor / Claude Code) or managing Issues / Actions / multiple repos | Squeezing maximum value from a Gemini Web subscription at zero extra API cost while safely reading/PR-ing whitelisted private repos |
 
 ## Available MCP Tool Operations (`repo`)
 
@@ -137,7 +140,7 @@ Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWN
 | `ship_pr` | Atomically create/update a non-protected branch, write/delete files in 1 commit, and open/update a Pull Request |
 | `repos` | Read-only: return `{ default_repo, allowed_repos }` |
 
-All ops accept an optional `repo` (whitelist `owner/repo` or unique short name) and annotate responses with the routed `owner/repo`.
+All ops accept an optional `repo` (whitelisted `owner/repo` or unique short name) and annotate responses with the routed `owner/repo`.
 
 ## Known Limitations
 
@@ -145,7 +148,7 @@ All ops accept an optional `repo` (whitelist `owner/repo` or unique short name) 
 - **GitHub Only**: GitLab / Gitea are not supported.
 - **UTF-8 Plain Text Only**: `batch_read` enforces a 512 KiB streaming cap per file and skips binaries; `ship_pr` writes text only.
 - **Whitelist Scope**: One Worker serves multiple repos via `ALLOWED_REPOS`; repos outside the whitelist are always rejected.
-- **Stateless Auth Code**: Without KV storage, OAuth authorization codes are stateless signed tickets (2-minute TTL). See [SECURITY.md](SECURITY.md) for the full threat model.
+- **Stateless Auth Code**: Without KV storage, OAuth authorization codes are stateless signed tickets (2-minute TTL), theoretically replayable within the TTL; acceptable for self-hosting with PKCE + PIN. See [SECURITY.md](SECURITY.md) for the full threat model.
 
 ## Network & De-identification
 

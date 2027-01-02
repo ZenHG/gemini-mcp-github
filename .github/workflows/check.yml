@@ -25,7 +25,7 @@ jobs:
         run: node --input-type=module --check < worker.js
 
       - name: 单元测试与安全守卫验证
-        run: node --test tests/worker.test.mjs
+        run: node --test tests/worker.test.mjs tests/deploy.test.mjs
 
       - name: 模板占位符检查
         run: |
@@ -40,5 +40,5 @@ jobs:
             || { echo "::error::REPO 声明次数不为 1"; exit 1; }
           echo "占位符检查通过"
 
-      - name: 开源卫生检查（去私有化 / 本地开发产物 / 私人邮箱）
+      - name: 开源卫生检查（去私有化 / 私人连接 / 本地开发产物 / 私人邮箱）
         run: node scripts/hygiene.mjs

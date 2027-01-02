@@ -2,3 +2,6 @@
 # SPDX-License-Identifier: MIT
 # Enable once per clone: git config core.hooksPath .githooks
 node scripts/hygiene.mjs || exit 1
+node --input-type=module --check < worker.js || exit 1
+grep -q 'const OWNER = "<YOUR_GITHUB_USER>"' worker.js || { echo "worker.js: OWNER is not a placeholder"; exit 1; }
+grep -q 'const REPO = "<YOUR_REPO>"' worker.js || { echo "worker.js: REPO is not a placeholder"; exit 1; }

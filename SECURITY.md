@@ -13,7 +13,7 @@ Use **GitHub Private Vulnerability Reporting** directly in this repository:
 ## Security Architecture & Known Tradeoffs / 安全架构与已知取舍
 
 ### Enforced Server-Side Guardrails
-- **Single-repository isolation**: All GitHub API requests are pinned to the configured `owner/repo`.
+- **Repository whitelist isolation**: All GitHub API requests are pinned to repos in `ALLOWED_REPOS` (or the legacy `GITHUB_OWNER` / `GITHUB_REPO` target when unset).
 - **Protected branches**: Direct writes to `master`, `main`, and the repository's live `default_branch` are rejected by `worker.js`.
 - **Protected paths**: Writes to `.github/workflows`, `.git` (case-insensitive), traversal segments (`..`), backslashes, and control characters are blocked.
 - **OAuth 2.0 hardening**: Mandatory PKCE `S256`, HTTPS redirect host allowlist, constant-time PIN comparison (`OAUTH_APPROVE_PIN`), fail-closed startup when secrets or repo target are missing, and `/register` lockdown via `OAUTH_DISABLE_REGISTER=true`.

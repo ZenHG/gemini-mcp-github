@@ -16,7 +16,7 @@ labels: bug
 > 安全漏洞请不要开公开 Issue，改用 [私密漏洞报告](https://github.com/ZenHG/gemini-mcp-github/security/advisories/new)。
 
 ## 环境 / Environment
-- 部署方式：Cloudflare 单文件粘贴 / Deploy to Cloudflare 按钮 / wrangler 本地部署
+- 部署方式：终端一键部署（npm run deploy:oneclick）/ Cloudflare 单文件粘贴 / Deploy to Cloudflare 按钮 / wrangler 本地部署
 - 客户端：Gemini 网页版 / 其他 MCP 客户端（请注明）
 - Worker 版本或 commit：
 

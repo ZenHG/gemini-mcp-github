@@ -49,14 +49,15 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
    - 个人参数写入 `.gitignore` 已忽略的 `wrangler.local.jsonc`（不污染仓库），再通过 `wrangler deploy --config wrangler.local.jsonc --secrets-file` 一次性完成 Worker 创建/更新与全部密钥下发；临时密钥文件在 `finally` 中覆写并删除
    - 部署后自动请求 `/health` 做冒烟自检，并打印可直接粘贴进 Gemini MCP 配置的 Endpoint
    - 非交互模式：`--non-interactive`，配合环境变量 `GITHUB_TOKEN`、`OAUTH_APPROVE_PIN`、`ALLOWED_REPOS` 等
+   - 已装并登录 `gh` CLI 时，会逐个校验白名单仓库可访问性
 2. 在 Gemini 开发者模式（[https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en)）→ **Choose an app** → **Connect to an MCP server**：填 Worker 地址（末尾带 `/`）、Client ID=`my-repo-gemini`（或你配置的 `OAUTH_CLIENT_ID`）、Client secret 留空 → **Next** → 在 **Connect this MCP server** 页勾风险复选框 → **Connect** →（若弹 Google 账号关联页）Agree and continue → 输审批口令 → **Verify & Authorize** → **Save your custom app**（App name 随意）→ **Connect**
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口（可写入 `wrangler.local.jsonc` 的 `vars` 后重新部署，或面板添加；`keep_vars: true` 会保留）
 
-**方式 B：官方网页一键按钮（[https://deploy.workers.cloudflare.com/](https://deploy.workers.cloudflare.com/)）**
+**方式 B：官方网页一键按钮**（点击页面顶部的 **Deploy to Cloudflare** 按钮）
 1. 点击顶部 **Deploy to Cloudflare** 按钮，按安装页提示填入加密项（`GITHUB_TOKEN`、`MCP_AUTH_TOKEN`、`OAUTH_APPROVE_PIN`、`OAUTH_SIGNING_SECRET`；单仓再填 `GITHUB_OWNER`、`GITHUB_REPO`，多仓可改填 `ALLOWED_REPOS`、`DEFAULT_REPO`）；`OAUTH_CLIENT_ID` 已默认预填为 `my-repo-gemini`
 2. 其余 Gemini 连接步骤同方式 A 第 2–3 步
 
-> **方式 B 实测避坑（v2.3.1 起真机跑通，文档口径同步至 v2.3.4；原浏览器自动化教程已降级为历史/备选方案）**
+> **方式 B 实测避坑（v2.3.1 起真机跑通，文档口径同步至 v3.0.0；原浏览器自动化教程已降级为历史/备选方案）**
 > - 授权链路长是正常的：GitHub 登录 → Authorize（Cloudflare Workers and Pages）→ 安装 GitHub App（仓库范围选 All repositories）→ 可能要求输入 GitHub 验证码（Confirm access，6 位）。Authorize 按钮若点不动，刷新或换个浏览器重试。
 > - 装完 GitHub App 后页面可能跳到「选择存储库 / 创建 Worker」——这是跳转丢了上下文，**回到本页再点一次 Deploy 按钮**即可回到安装表单。
 > - 表单操作：Git 账户选你自己 → 勾选「创建专用 Git 存储库」→ 项目名随意（会成为新建私有仓库名）→ 填加密项 → 部署。Cloudflare 会自动新建私有仓库并推送模板，**不会**动你原来的仓库。
@@ -121,7 +122,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 | **网页端 OAuth 连通性** | 不支持 OAuth 动态客户端注册（DCR），GitHub OAuth App 亦要求 `client_secret`，更适合支持静态 Bearer 头的 IDE/CLI | 内置标准 OAuth 2.0（DCR + 强制 PKCE + 公共客户端兼容），专为 Gemini 网页版开箱打通 |
 | **网页端额度杠杆** | 工具细粒度拆分（读文件/建分支/提交/开 PR 需多轮调用 + 较高 Schema 占用） | 单工具 `repo` 聚合：`batch_read` 一次 25 文件、`ship_pr` 一次原子多文件提交并开 PR，把多轮压成 1–2 轮 |
 | **放权安全底线** | 依赖仓库 Rulesets 与 `/readonly` 路径，偏多仓库通用生态 | 服务端硬锁仓库白名单 + 禁写 `main`/`master`/默认分支与 `.github/workflows`，敢放心交由网页端改码 |
-| **适用场景** | VS Code / Cursor / Claude Code 等 IDE 场景，或需要 Issues / Actions / 多仓库管理 | 想零额外 API 成本榨干 Gemini 网页版订阅额度，安全读写单个私有仓库 |
+| **适用场景** | VS Code / Cursor / Claude Code 等 IDE 场景，或需要 Issues / Actions / 多仓库管理 | 想零额外 API 成本榨干 Gemini 网页版订阅额度，安全读写白名单内的私有仓库 |
 
 ## 可用 MCP 操作（`repo`）
 
@@ -133,7 +134,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 | `ship_pr` | 原子建/更新非保护分支，一次提交推/删多个文件，自动开或更新 PR |
 | `repos` | 只读：返回 `{ default_repo, allowed_repos }` |
 
-所有操作均可带可选 `repo`（白名单内完整 `owner/repo` 或唯一短名），响应头会标注实际路由的 `owner/repo`。
+所有操作均可带可选 `repo`（白名单内完整 `owner/repo` 或唯一短名），响应内容会标注实际路由的 `owner/repo`。
 
 ## 说明
 
