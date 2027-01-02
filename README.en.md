@@ -114,7 +114,7 @@ Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWN
 
 1. **Repo Whitelist Lock**: Only repos in `ALLOWED_REPOS` are reachable; out-of-whitelist and traversal requests are rejected before any GitHub API call (falls back to the legacy single-repo config — top-level `OWNER` / `REPO` overridden by `GITHUB_OWNER` / `GITHUB_REPO` env vars, env wins — when unset).
 2. **Hard Write Guardrails**: Pushing to `master`, `main`, the repo's `default_branch`, `.git` (case-insensitive), or `.github/workflows` is rejected server-side; optional `FORBIDDEN_WRITE_PATHS` and `ALLOWED_BRANCH_PREFIXES` provide tighter scoping.
-3. **Least-Privilege PAT**: Fine-grained token scoped strictly to your whitelisted repositories.
+3. **Least-Privilege PAT**: Fine-grained token granted access only to whitelisted repositories.
 4. **Owner Approval PIN**: OAuth `/authorize` requires a high-entropy `OAUTH_APPROVE_PIN` (recommended 12–16 alphanumeric chars) verified via constant-time SHA-256 comparison (`403` on mismatch).
 5. **Short-Lived Signed Tokens**: HMAC-SHA256 stateless tokens (1-hour access token, 30-day sliding refresh window), mandatory PKCE S256, redirect URI host allowlist, and post-setup `/register` kill switch.
 
@@ -156,9 +156,21 @@ All ops accept an optional `repo` (whitelist `owner/repo` or unique short name) 
 
 - Hidden low-contrast risk checkbox at the bottom of the Gemini connection modal (Next/Connect stays grey until checked).
 - Browser autofill overwriting Client ID / Client Secret fields (`Ctrl+A` clear first).
-- `error 13` or `Auth-required` after rotating secrets/redeploying: Gemini caches stale tokens — remove and recreate the custom app instead of editing worker code.
+- `error 13` or `Auth-required` after rotating secrets/redeploying: Gemini caches stale tokens — go to [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → **...** on the app → **Disconnect** (unbind only; the app stays for reconnecting) or **Delete** (remove the app record), then recreate; don't edit worker code.
 - Missing Developer Mode entry: try `https://gemini.google.com/devmode?hl=en` first, and verify personal `@gmail.com` + 18+ + Gemini Apps Activity enabled.
 - Gemini Tasks mode failing to reach your Worker: enable *Settings → Task settings → Network access for remote computer*.
+
+## Retiring an Old MCP (3-Step Cleanup)
+
+Canonical entry: [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → **...** on the old app → **Disconnect** (unbind only; keeps the app) / **Delete** (removes the app record).
+
+When retiring an old deployment (switching to a new Worker or shutting down), complete all three steps — unbinding the frontend alone leaves the Worker and PAT alive:
+
+1. **Frontend unbind** — open the entry above → **Custom apps** → old app → **...** → **Disconnect**; pick **Delete** if you won't reconnect
+2. **Destroy the old Cloudflare Worker** — Cloudflare dashboard → Workers & Pages → select the old Worker → Settings → Delete, or `npx wrangler delete --name <old-worker-name>`. The old hostname and its Secrets go with it
+3. **Destroy the old PAT** — GitHub → Settings → Developer settings → Fine-grained tokens → select the old token → Delete
+
+> Reconnecting only (keeping the Worker and PAT): do step 1 only (**Disconnect / Delete**), then reconnect via **Quick Start**.
 
 ## Local Development & Hygiene
 

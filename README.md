@@ -110,7 +110,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 1. **仓库白名单锁死** —— 只允许 `ALLOWED_REPOS` 内的仓库，越权/穿越请求在发往 GitHub 前即被拒；未配置时回退旧单仓配置（顶部 `OWNER` / `REPO`，可由 `GITHUB_OWNER` / `GITHUB_REPO` 环境变量覆盖，env 优先）
 2. **分支锁死** —— `master` / `main` 静态拒绝，且实时比对仓库 `default_branch` 禁推；只能推非保护分支 + 开 PR；`.github/workflows/` 另行物理拦截，AI 改不了你的 CI 流水线
-3. **权限最小** —— PAT 仅勾选白名单仓库，只给读 + 写文件 + 开 PR
+3. **权限最小** —— PAT 只勾选白名单仓库，只给读 + 写文件 + 开 PR
 4. **审批口令** —— 拿令牌必须在授权页输入只有你知道的 PIN（12–16 位字母+数字），输错 403
 5. **令牌短效** —— HMAC 签名，access 1 小时、refresh 30 天滑动窗口；可关闭注册口
 
@@ -155,9 +155,21 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 - Gemini 连接弹窗底部的低对比度风险复选框不勾，Next / Connect 会一直灰着
 - 浏览器自动填充会覆盖 Client ID / Client Secret（先 `Ctrl+A` 清空）
-- 轮换密钥或重新部署后出现 `error 13` / `Auth-required`：Gemini 缓存了旧令牌，删掉自定义应用重建，别改 worker 代码
+- 轮换密钥或重新部署后出现 `error 13` / `Auth-required`：Gemini 缓存了旧令牌。到 [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → 该应用右侧 **...** → **Disconnect**（仅解绑，保留可重连）或 **Delete**（彻底删除）后重建，别改 worker 代码
 - 找不到开发者模式入口：先试 `https://gemini.google.com/devmode?hl=en`，再核对个人 `@gmail.com` + 18+ + Gemini 活动记录已开启
 - 任务（Tasks）模式连不上 Worker：开启 *设置 → 任务设置 → 远程计算机的网络访问权限*
+
+## 旧 MCP 清理（三段式）
+
+统一入口：[https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → 旧应用右侧 **...** → **Disconnect**（仅解绑，保留可重连）/ **Delete**（彻底删除应用记录）。
+
+退役旧部署（换新 Worker 或不再使用）时三段都要做完，只解绑前端等于没清理：
+
+1. **前端解绑** —— 打开上面的入口 → **Custom apps** → 旧应用 → **...** → **Disconnect**；不再使用则选 **Delete**
+2. **物理销毁旧 Cloudflare Worker** —— Cloudflare 面板 → Workers 和 Pages → 选中旧 Worker → 设置 → 删除；或 `npx wrangler delete --name <旧 Worker 名>`。旧域名与其中的 Secrets 一并消失
+3. **销毁旧 PAT** —— GitHub → Settings → Developer settings → Fine-grained tokens → 选中旧令牌 → Delete
+
+> 只是重连（保留 Worker 与 PAT）：只做第 1 段 **Disconnect / Delete**，再按「三步上手」重新连接即可。
 
 ## 本地开发与开源卫生
 
