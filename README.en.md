@@ -52,7 +52,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
    - Non-interactive: `--non-interactive` with env vars `GITHUB_TOKEN`, `OAUTH_APPROVE_PIN`, `ALLOWED_REPOS`, etc.
    - If `gh` CLI is installed and logged in, each whitelisted repo is checked for accessibility
 
-2. Open **Gemini Web Developer Mode** (`https://gemini.google.com/devmode?hl=en`) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
+2. Open **Gemini Web Developer Mode** ([https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en)) → **Choose an app** → **Connect to an MCP server** (older UI: **Change app** → **Create new**):
    - **MCP Server URL**: `https://<your-worker>.workers.dev/` (trailing slash required)
    - **Client ID**: matches `OAUTH_CLIENT_ID` (default `my-repo-gemini`; leave Client Secret blank) → click **Next**
    - On the **Connect this MCP server** page, tick the bottom risk-acceptance box, then click **Connect**
@@ -61,7 +61,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 
 3. Once connected, add `OAUTH_DISABLE_REGISTER=true` (in `wrangler.local.jsonc` `vars` then redeploy, or via the dashboard; `keep_vars: true` preserves it across deploys) to lock down `/register` (`POST /register` returns `403`).
 
-### Option B: Official Web Deploy Button (`https://deploy.workers.cloudflare.com/`)
+### Option B: Official Web Deploy Button ([https://deploy.workers.cloudflare.com/](https://deploy.workers.cloudflare.com/))
 
 1. Click **Deploy to Cloudflare** at the top of this page and fill the encrypted secrets (`GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET`; for single-repo also `GITHUB_OWNER` + `GITHUB_REPO`, or use `ALLOWED_REPOS` + `DEFAULT_REPO` for multi-repo). `OAUTH_CLIENT_ID` is preconfigured as `my-repo-gemini` (and `keep_vars: true` preserves post-setup dashboard variables like `OAUTH_DISABLE_REGISTER=true`).
 2. Complete Gemini connection as in Option A steps 2–3.
@@ -107,7 +107,7 @@ Create an empty Worker in the Cloudflare Dashboard, paste `worker.js`, edit `OWN
 
 - A GitHub account with a target repository
 - A free Cloudflare account (no credit card required)
-- A **personal Gmail account** with **Gemini Developer Mode** access and **Gemini Apps Activity** enabled (`https://myactivity.google.com/product/gemini`). An English UI is a **Gemini client/account troubleshooting tip**, not a Worker server-side or OAuth consent-page hard requirement; the Worker consent page independently switches `lang="zh"` / `lang="en"` via `Accept-Language` (`?hl=en` works without changing account settings)
+- A **personal Gmail account** with **Gemini Developer Mode** access and **Gemini Apps Activity** enabled ([https://myactivity.google.com/product/gemini](https://myactivity.google.com/product/gemini)). An English UI is a **Gemini client/account troubleshooting tip**, not a Worker server-side or OAuth consent-page hard requirement; the Worker consent page independently switches `lang="zh"` / `lang="en"` via `Accept-Language` (`?hl=en` works without changing account settings)
 - If using **Gemini Tasks mode**, also enable *Settings → Task settings → Network access for remote computer*
 
 ## 5-Layer Defense-in-Depth Security Model
@@ -157,7 +157,7 @@ All ops accept an optional `repo` (whitelist `owner/repo` or unique short name) 
 - Hidden low-contrast risk checkbox at the bottom of the Gemini connection modal (Next/Connect stays grey until checked).
 - Browser autofill overwriting Client ID / Client Secret fields (`Ctrl+A` clear first).
 - `error 13` or `Auth-required` after rotating secrets/redeploying: Gemini caches stale tokens — go to [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → **...** on the app → **Disconnect** (unbind only; the app stays for reconnecting) or **Delete** (remove the app record), then recreate; don't edit worker code.
-- Missing Developer Mode entry: try `https://gemini.google.com/devmode?hl=en` first, and verify personal `@gmail.com` + 18+ + Gemini Apps Activity enabled.
+- Missing Developer Mode entry: try [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) first, and verify personal `@gmail.com` + 18+ + Gemini Apps Activity enabled.
 - Gemini Tasks mode failing to reach your Worker: enable *Settings → Task settings → Network access for remote computer*.
 
 ## Retiring an Old MCP (3-Step Cleanup)

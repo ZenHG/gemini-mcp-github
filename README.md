@@ -49,10 +49,10 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
    - 个人参数写入 `.gitignore` 已忽略的 `wrangler.local.jsonc`（不污染仓库），再通过 `wrangler deploy --config wrangler.local.jsonc --secrets-file` 一次性完成 Worker 创建/更新与全部密钥下发；临时密钥文件在 `finally` 中覆写并删除
    - 部署后自动请求 `/health` 做冒烟自检，并打印可直接粘贴进 Gemini MCP 配置的 Endpoint
    - 非交互模式：`--non-interactive`，配合环境变量 `GITHUB_TOKEN`、`OAUTH_APPROVE_PIN`、`ALLOWED_REPOS` 等
-2. 在 Gemini 开发者模式（`https://gemini.google.com/devmode?hl=en`）→ **Choose an app** → **Connect to an MCP server**：填 Worker 地址（末尾带 `/`）、Client ID=`my-repo-gemini`（或你配置的 `OAUTH_CLIENT_ID`）、Client secret 留空 → **Next** → 在 **Connect this MCP server** 页勾风险复选框 → **Connect** →（若弹 Google 账号关联页）Agree and continue → 输审批口令 → **Verify & Authorize** → **Save your custom app**（App name 随意）→ **Connect**
+2. 在 Gemini 开发者模式（[https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en)）→ **Choose an app** → **Connect to an MCP server**：填 Worker 地址（末尾带 `/`）、Client ID=`my-repo-gemini`（或你配置的 `OAUTH_CLIENT_ID`）、Client secret 留空 → **Next** → 在 **Connect this MCP server** 页勾风险复选框 → **Connect** →（若弹 Google 账号关联页）Agree and continue → 输审批口令 → **Verify & Authorize** → **Save your custom app**（App name 随意）→ **Connect**
 3. 连通后新增环境变量 `OAUTH_DISABLE_REGISTER=true` 焊死注册口（可写入 `wrangler.local.jsonc` 的 `vars` 后重新部署，或面板添加；`keep_vars: true` 会保留）
 
-**方式 B：官方网页一键按钮（`https://deploy.workers.cloudflare.com/`）**
+**方式 B：官方网页一键按钮（[https://deploy.workers.cloudflare.com/](https://deploy.workers.cloudflare.com/)）**
 1. 点击顶部 **Deploy to Cloudflare** 按钮，按安装页提示填入加密项（`GITHUB_TOKEN`、`MCP_AUTH_TOKEN`、`OAUTH_APPROVE_PIN`、`OAUTH_SIGNING_SECRET`；单仓再填 `GITHUB_OWNER`、`GITHUB_REPO`，多仓可改填 `ALLOWED_REPOS`、`DEFAULT_REPO`）；`OAUTH_CLIENT_ID` 已默认预填为 `my-repo-gemini`
 2. 其余 Gemini 连接步骤同方式 A 第 2–3 步
 
@@ -100,7 +100,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 
 - GitHub 账号（仓库私有）
 - Cloudflare 账号（免费，不需要信用卡）
-- **能正常访问并登录 `gemini.google.com`**，且账号有「开发者模式」入口
+- **能正常访问并登录 [gemini.google.com](https://gemini.google.com)**，且账号有「开发者模式」入口
 - **个人 Gmail 账号 + Gemini 活动记录已开启**；英文界面属 **Gemini 客户端/账号排查建议**（非 Worker 服务端或 OAuth 授权页的硬条件）。活动记录开关在 [https://myactivity.google.com/product/gemini](https://myactivity.google.com/product/gemini) 页面顶部点「开启」；界面不是英文时，用 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en) 直接打开即可，不必改账号设置。Worker 授权页按 `Accept-Language` 独立切换 `lang="zh"` / `lang="en"`
 - 用「任务（Tasks）」模式的，还要开 **设置 → 任务设置 → 远程计算机的网络访问权限**（远程计算机默认不联网）
 
@@ -156,7 +156,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - Gemini 连接弹窗底部的低对比度风险复选框不勾，Next / Connect 会一直灰着
 - 浏览器自动填充会覆盖 Client ID / Client Secret（先 `Ctrl+A` 清空）
 - 轮换密钥或重新部署后出现 `error 13` / `Auth-required`：Gemini 缓存了旧令牌。到 [https://gemini.google.com/customize/connectors](https://gemini.google.com/customize/connectors) → **Custom apps** → 该应用右侧 **...** → **Disconnect**（仅解绑，保留可重连）或 **Delete**（彻底删除）后重建，别改 worker 代码
-- 找不到开发者模式入口：先试 `https://gemini.google.com/devmode?hl=en`，再核对个人 `@gmail.com` + 18+ + Gemini 活动记录已开启
+- 找不到开发者模式入口：先试 [https://gemini.google.com/devmode?hl=en](https://gemini.google.com/devmode?hl=en)，再核对个人 `@gmail.com` + 18+ + Gemini 活动记录已开启
 - 任务（Tasks）模式连不上 Worker：开启 *设置 → 任务设置 → 远程计算机的网络访问权限*
 
 ## 旧 MCP 清理（三段式）
