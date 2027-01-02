@@ -74,11 +74,13 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 > - After deploy, check Worker → Settings → Variables and Secrets: encrypted secrets + plaintext `OAUTH_CLIENT_ID=my-repo-gemini` (plus `ALLOWED_REPOS`, `DEFAULT_REPO` for multi-repo).
 > - Variables added manually in the dashboard (e.g. `OAUTH_DISABLE_REGISTER=true`) trigger an immediate deploy, and `keep_vars: true` in `wrangler.jsonc` keeps them from being wiped by later auto builds on git push.
 
-### Option C: Zero-Git Single-File Paste (fallback)
+### Option C: Zero-Git Single-File Paste (beginners / without granting GitHub access to Cloudflare)
 
 1. **GitHub** → create a fine-grained PAT scoped to your whitelisted repositories, with `Contents` + `Pull requests` = Read and write
-2. **Cloudflare** → create an empty Worker, paste `worker.js`, edit `OWNER` / `REPO` at lines 8–9 (or set `ALLOWED_REPOS` / `DEFAULT_REPO` / `GITHUB_OWNER` / `GITHUB_REPO` env vars), add the variables above, and deploy
+2. **Cloudflare** → create an empty Worker, paste `worker.js`, edit `OWNER` / `REPO` at lines 8–9 (or set `ALLOWED_REPOS` / `DEFAULT_REPO` / `GITHUB_OWNER` / `GITHUB_REPO` env vars), then set `GITHUB_TOKEN`, `MCP_AUTH_TOKEN`, `OAUTH_APPROVE_PIN`, `OAUTH_SIGNING_SECRET` and `OAUTH_CLIENT_ID`, and deploy
 3. **Gemini** → add the remote MCP in Developer Mode, enter the Worker URL, tick the risk checkbox, and enter the approval PIN
+
+> Options A and B require authorizing GitHub for Cloudflare via the Deploy button (which also creates a new template repo). Choose Option C if you prefer not to; the Gemini steps are the same as Option A steps 2–3 (including Client ID and Save your custom app).
 
 ### Single Worker, Multi-Repo Whitelist
 
@@ -89,7 +91,7 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 - Personal whitelist and Worker name live only in the gitignored `wrangler.local.jsonc`, never in tracked files.
 - Hot-update the whitelist without touching existing secrets:
   ```bash
-  npm run repo:add -- acme/repo-c        # add --deploy to deploy immediately; interactive mode deploys on Enter within 3s
+  npm run repo:add -- acme/repo-c        # add --deploy to deploy immediately; interactive mode deploys if you type `y` within 3s
   npm run repo:remove -- acme/repo-a
   npm run repo:list
   ```
@@ -112,6 +114,8 @@ Gemini Web ──(MCP + Short-Lived Token)──▶ Cloudflare Worker ──(Fin
 - You can access and sign in to [gemini.google.com](https://gemini.google.com), and your account has the Developer Mode entry
 - A **personal Gmail account** with **Gemini Developer Mode** access and **Gemini Apps Activity** enabled ([https://myactivity.google.com/product/gemini](https://myactivity.google.com/product/gemini)). An English UI is a **Gemini client/account troubleshooting tip**, not a Worker server-side or OAuth consent-page hard requirement; the Worker consent page independently switches `lang="zh"` / `lang="en"` via `Accept-Language` (`?hl=en` works without changing account settings)
 - If using **Gemini Tasks mode**, also enable *Settings → Task settings → Network access for remote computer*
+
+> Developer Mode is rolled out gradually; if the entry is still missing, wait or try another account (tutorial §6.1).
 
 ## 5-Layer Defense-in-Depth Security Model
 

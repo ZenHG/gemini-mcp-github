@@ -16,7 +16,7 @@ const staged = new Set(gitList(["diff", "--cached", "--name-only", "-z"]));
 
 // 1) Local-dev artifacts / private docs must never be tracked or staged
 const forbiddenPath = [
-  /(^|\/)(\.workbuddy[^/]*|\.shots|\.wrangler|node_modules|dist|refs|memory)(\/|$)/,
+  /(^|\/)(\.workbuddy[^/]*|\.shots|\.wrangler|node_modules|dist|refs|memory|\.npmrc|credentials\.json)(\/|$)/i,
   /(^|\/)(密钥记录|MEMORY)(\.|$)/,
   /(^|\/)\.env(?!\.example$)(\.[^/]*)?$/i,
   /(^|\/)\.dev\.vars(?!\.example$)(\.[^/]*)?$/i,
@@ -31,13 +31,13 @@ const allowedMedia = /^docs\/screenshots\/[a-z0-9._-]+\.(png|jpe?g)$/i;
 
 // 2) Generic leak patterns (allowed placeholders are whitelisted)
 const workersHost = /(?:[a-z0-9-]+\.)+workers\.dev/gi;
-const emailRe = /[A-Za-z0-9._%+-]+@(?:gmail|qq|163|126|outlook|hotmail|icloud|yahoo|foxmail|sina|sohu|139|live|proton(?:mail)?|yandex)\.[A-Za-z.]+/i;
+const emailRe = /[A-Za-z0-9._%+-]+@(?:gmail|googlemail|qq|163|126|outlook|hotmail|icloud|yahoo|aol|foxmail|sina|sohu|139|aliyun|live|proton(?:mail)?|yandex)\.[A-Za-z.]+/i;
 const rules = [
   { name: "personal email", re: emailRe },
-  { name: "local machine path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home|root)\/[A-Za-z0-9._-]+|(?:^|[\s"'=(:])~[\\/][A-Za-z0-9._-]|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+/i },
+  { name: "local machine path", re: /(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\/(?:Users|home|root)\/[A-Za-z0-9._-]+|(?:^|[\s"'=(:`])~[\\/][A-Za-z0-9._-]|\\\\[A-Za-z0-9._-]+\\[A-Za-z0-9._-]+/i },
   { name: "GitHub token", re: /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/ },
   { name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-  { name: "personal deploy link", re: /deploy\.workers\.cloudflare\.com\/\?url=/i }
+  { name: "personal deploy link", re: /deploy\.workers\.cloudflare\.com\/[^"'\s)]*\burl=/i }
 ];
 const allowedWorkersSub = new Set(["example", "xxx"]);
 
@@ -74,7 +74,7 @@ for (const f of files.filter(isText)) {
 
 // 4) .gitignore must keep local dev dirs out
 const ignore = readFileSync(".gitignore", "utf8");
-for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", "wrangler.local.jsonc", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md", "*.key", "*.pem", "*.pid", "byok.json"]) {
+for (const need of [".workbuddy-ai/", ".workbuddy/", ".hygiene-deny.local", "wrangler.local.jsonc", ".shots/", ".wrangler/", "dist/", "refs/", ".env", ".dev.vars", "*.log", "*.local.md", "*.key", "*.pem", "*.pid", "byok.json", "memory/", ".npmrc", "credentials.json"]) {
   if (!ignore.includes(need)) errors.push(`.gitignore: missing "${need}"`);
 }
 

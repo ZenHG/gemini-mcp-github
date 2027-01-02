@@ -12,6 +12,12 @@ byok.json
 *.key
 *.pem
 *.pid
+memory/
+.npmrc
+credentials.json
+memory/
+.npmrc
+credentials.json
 
 # Build & tooling artifacts
 node_modules/

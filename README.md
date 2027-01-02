@@ -65,10 +65,12 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 > - 部署后到 Worker → 设置 → 变量和密钥核对：应有加密密钥 + 明文变量 `OAUTH_CLIENT_ID=my-repo-gemini`（多仓另有 `ALLOWED_REPOS`、`DEFAULT_REPO`）。
 > - 后续在面板手动加的变量（如 `OAUTH_DISABLE_REGISTER=true`）会立刻触发一次部署；`wrangler.jsonc` 里的 `keep_vars: true` 保证之后 git push 触发的自动构建也不会把它覆盖。
 
-**方式 C：单文件粘贴（零基础 / 不愿授权 GitHub 给 Cloudflare 的备选）**
+**方式 C：手工粘贴单文件（不装 GitHub App、只给白名单细粒度 PAT 的备选）**
 1. **GitHub** → 建细粒度 PAT（单仓或多仓白名单仓库），`Contents` + `Pull requests` = Read and write
 2. **Cloudflare** → 新建 Worker，粘贴 `worker.js`，改顶部 `OWNER`/`REPO`（或配 `ALLOWED_REPOS` / `DEFAULT_REPO` 环境变量），配变量
 3. **Gemini** → 开发者模式里添加远程 MCP，填 Worker 地址，勾风险复选框，输审批口令
+
+> 方式 A / B 经 Deploy 按钮需要把 GitHub 授权给 Cloudflare 并新建模板仓库；不愿授权就选 C。Gemini 连接步骤与方式 A 第 2–3 步相同（含 Client ID 与 Save your custom app）。
 
 ### 单 Worker 多仓白名单
 
@@ -79,7 +81,7 @@ Gemini 网页版 ──(MCP + 短效令牌)──▶ Cloudflare Worker ──(�
 - 个人白名单与 Worker 名只写入 `.gitignore` 已忽略的 `wrangler.local.jsonc`，绝不提交到仓库
 - 热更新白名单（不触碰任何已有 Secrets）：
   ```bash
-  npm run repo:add -- acme/repo-c        # 可选 --deploy 立即部署；交互模式 3 秒内回车确认也会部署
+  npm run repo:add -- acme/repo-c        # 可选 --deploy 立即部署；交互模式 3 秒内输入 `y` 确认也会部署
   npm run repo:remove -- acme/repo-a
   npm run repo:list
   ```

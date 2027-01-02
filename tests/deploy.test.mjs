@@ -25,10 +25,7 @@ test("parseWorkerUrl extracts single-level and multi-level workers.dev subdomain
     parseWorkerUrl("https://example.workers.dev", "fallback"),
     "https://example.workers.dev/"
   );
-  assert.equal(
-    parseWorkerUrl("no url here", "example"),
-    "https://example.workers.dev/"
-  );
+  assert.equal(parseWorkerUrl("no url here", "example"), "");
 });
 
 test("sanitizeSecretInput strips CRLF, surrounding whitespace, and bracketed paste sequences", () => {

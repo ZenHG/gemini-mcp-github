@@ -34,9 +34,14 @@ export function parseJsonc(text) {
     if (c === '"') { inStr = true; out += c; continue; }
     if (c === "/" && text[i + 1] === "/") { while (i < text.length && text[i] !== "\n") i++; out += "\n"; continue; }
     if (c === "/" && text[i + 1] === "*") { i += 2; while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i++; i++; continue; }
+    if (c === ",") {
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (text[j] === "}" || text[j] === "]") continue;
+    }
     out += c;
   }
-  return JSON.parse(out.replace(/,\s*([}\]])/g, "$1"));
+  return JSON.parse(out);
 }
 
 function readConfig(file) {
@@ -115,7 +120,7 @@ export function validatePinNotToken(pin, githubToken = "") {
 export function parseWorkerUrl(output, fallbackName) {
   const m = String(output || "").match(/https:\/\/[a-z0-9.-]+\.workers\.dev/i);
   if (m) return `${m[0].toLowerCase()}/`;
-  return `https://${String(fallbackName || "gemini-mcp-github").toLowerCase()}.workers.dev/`;
+  return "";
 }
 
 export function buildLocalWranglerConfig(baseCfg, existingLocalCfg, { name, repos, defaultRepo, clientId, disableRegister }) {
@@ -366,6 +371,7 @@ async function ensureCloudflareAuth(netEnv) {
     console.log("[step 1] Cloudflare already logged in.");
     return;
   }
+  if (!process.stdin.isTTY) throw new Error("Cloudflare login required; run `npx wrangler login --device` interactively or set CLOUDFLARE_API_TOKEN.");
   console.log("[step 1] Not logged in — starting device login (one browser confirmation)...");
   const login = wrangler(["login", "--device"], { env: netEnv });
   if (login.status !== 0) throw new Error("wrangler login --device failed. Run `npx wrangler login --device` manually.");
@@ -507,6 +513,7 @@ async function main() {
 
   // Step 4: Smoke check & paste card
   const endpoint = parseWorkerUrl(deployOutput, name);
+  if (!endpoint) throw new Error("Could not parse Worker URL from wrangler deploy output; copy it from the Cloudflare dashboard.");
   const health = await checkEndpointHealth(endpoint);
 
   console.log("\n================ Paste these 3 fields into Gemini ================");
